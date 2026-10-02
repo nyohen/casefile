@@ -5,17 +5,25 @@ Retrieval is two-stage like the spec's embed -> rerank design, with offline stan
            indicator text (stand-in for bge-small embeddings + pgvector),
   stage 2  rerank: boost indicators whose pattern tags match the pattern classified from features
            (stand-in for the bge-reranker cross-encoder).
-Swapping in real embeddings only means replacing ``Retriever.search`` (DECISIONS.md D-05).
+Stage 1 is pluggable: ``BgeRetriever`` (real bge-small-en-v1.5 embeddings) or ``TfidfRetriever`` (offline
+fallback), chosen by CASEFILE_RETRIEVER (DECISIONS.md D-05, D-14). The stage-2 rerank is still the
+pattern-tag boost; no cross-encoder.
 """
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
 from typing import Any
 
+import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
+
+from . import config
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -50,25 +58,71 @@ def describe_behaviour(f: dict[str, Any]) -> str:
     return ". ".join(parts) or "unremarkable account activity"
 
 
-class Retriever:
+class TfidfRetriever:
+    """Offline lexical retriever. Always available; the fallback for the embedding retriever."""
+    name = "tfidf"
+
     def __init__(self) -> None:
         self.inds = list(load_indicators().values())
         self.vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), sublinear_tf=True)
         self.mat = self.vec.fit_transform([i.text for i in self.inds])
 
+    def similarities(self, query: str) -> np.ndarray:
+        return (self.mat @ self.vec.transform([query]).T).toarray().ravel()
+
     def search(self, query: str, pattern_hint: str | None = None, k: int = 3) -> list[tuple[Indicator, float]]:
-        sims = (self.mat @ self.vec.transform([query]).T).toarray().ravel()
         scored = []
-        for ind, s in zip(self.inds, sims):
+        for ind, s in zip(self.inds, self.similarities(query)):
             boost = 0.5 if pattern_hint and pattern_hint in ind.patterns else 0.0  # stage-2 rerank
             scored.append((ind, float(s) + boost))
         scored.sort(key=lambda x: (-x[1], x[0].id))
         return scored[:k]
 
 
+class BgeRetriever(TfidfRetriever):
+    """Real BAAI/bge-small-en-v1.5 embeddings (ONNX via fastembed), cosine similarity.
+
+    Same ``search`` interface and the same pattern-tag rerank as the TF-IDF retriever; only the
+    similarity function differs. Index = 9 vectors in memory (no pgvector; see DECISIONS D-14)."""
+    name = "bge-small-en-v1.5"
+    MODEL = "BAAI/bge-small-en-v1.5"
+    QUERY_PREFIX = "Represent this sentence for searching relevant passages: "  # bge's documented query instruction
+
+    def __init__(self) -> None:
+        self.inds = list(load_indicators().values())
+        self.model = _load_embedder(self.MODEL)
+        self.mat = np.asarray(list(self.model.embed([i.text for i in self.inds])))  # unit-norm vectors
+
+    def similarities(self, query: str) -> np.ndarray:
+        q = np.asarray(list(self.model.query_embed(self.QUERY_PREFIX + query)))[0]
+        return self.mat @ q
+
+
+def _load_embedder(model: str):
+    from fastembed import TextEmbedding
+
+    try:  # corporate TLS proxies break Python's bundled CA store; use the OS trust store when available
+        import truststore
+        truststore.inject_into_ssl()
+    except ImportError:
+        pass
+    return TextEmbedding(model, cache_dir=str(config.DATA_DIR / "models"))
+
+
 @lru_cache(maxsize=1)
-def get_retriever() -> Retriever:
-    return Retriever()
+def get_retriever() -> TfidfRetriever:
+    """CASEFILE_RETRIEVER=auto (default) | bge | tfidf. ``auto`` uses bge-small when it can be loaded and
+    silently falls back to TF-IDF; ``bge`` fails loudly; ``tfidf`` never touches the network."""
+    mode = config.RETRIEVER
+    if mode == "tfidf":
+        return TfidfRetriever()
+    try:
+        return BgeRetriever()
+    except Exception as e:  # missing extra, no model cache and no network, ...
+        if mode == "bge":
+            raise
+        log.warning("bge-small unavailable (%s: %s); falling back to TF-IDF", type(e).__name__, e)
+        return TfidfRetriever()
 
 
 def check_support(ind: Indicator, f: dict[str, Any]) -> list[str]:

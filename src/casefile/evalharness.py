@@ -24,7 +24,7 @@ from typing import Any
 
 from . import agent, config, db
 from .claims import Claim
-from .indicators import load_indicators
+from .indicators import BgeRetriever, TfidfRetriever, describe_behaviour, get_retriever, load_indicators
 from .llm import LLMProvider, StubProvider
 from .tools import LedgerTools
 from .verifier import verify_claim
@@ -74,6 +74,24 @@ def _pct(num: int, den: int) -> float | None:
     return round(100 * num / den, 2) if den else None
 
 
+def _unhinted_retrieval(cases: list[tuple[str, str]], inds) -> dict[str, Any]:
+    """Stage-1 retrieval quality with the pattern-tag rerank switched OFF: for each suspicious alert, is at
+    least one of the top 4 retrieved indicators tagged to the true planted pattern? Reported for each
+    available retriever so the TF-IDF vs bge-small difference is visible rather than hidden by the rerank."""
+    out: dict[str, Any] = {}
+    for name, make in (("tfidf", TfidfRetriever), ("bge-small-en-v1.5", BgeRetriever)):
+        try:
+            r = make()
+        except Exception as e:  # embeddings extra not installed / model not cached
+            out[name] = f"unavailable ({type(e).__name__})"
+            continue
+        top = [(truth, [ind for ind, _ in r.search(q, None, k=4)]) for q, truth in cases]
+        out[name] = {"recall_at_1_pct": _pct(sum(truth in got[0].patterns for truth, got in top), len(top)),
+                     "recall_at_4_pct": _pct(sum(any(truth in g.patterns for g in got) for truth, got in top), len(top)),
+                     "n": len(top)}
+    return out
+
+
 def evaluate(provider: LLMProvider, db_path=None, label: str = "") -> dict[str, Any]:
     con = db.rw(db_path)
     alerts = select_eval_alerts(con)
@@ -90,6 +108,7 @@ def evaluate(provider: LLMProvider, db_path=None, label: str = "") -> dict[str, 
     tp = fp = fn = tn = 0
     loops, latencies, statuses = [], [], []
     inj_total = inj_caught = clean_total = clean_flagged = 0
+    retr_cases: list[tuple[str, str]] = []
 
     for a in alerts:
         before = len(rec.produced)
@@ -116,6 +135,7 @@ def evaluate(provider: LLMProvider, db_path=None, label: str = "") -> dict[str, 
         # pattern + retrieval
         if a["truth_suspicious"]:
             pat_n += 1; pat_ok += d["pattern"] == a["truth_pattern"]
+            retr_cases.append((describe_behaviour(d["features"]), a["truth_pattern"]))
             want = {i for i, x in inds.items() if a["truth_pattern"] in x.patterns}
             got = set(d["supported_ids"]) & want
             recall_n += 1; recall_hits += bool(got)
@@ -129,6 +149,8 @@ def evaluate(provider: LLMProvider, db_path=None, label: str = "") -> dict[str, 
     srt = sorted(latencies)
     p99 = srt[min(n - 1, int(0.99 * n))]
     res = {
+        "retriever": get_retriever().name,
+        "retrieval_unhinted": _unhinted_retrieval(retr_cases, inds),
         "label": label, "provider": provider.name, "fault_rate": getattr(provider, "fault_rate", None),
         "n_alerts": n, "n_suspicious": sum(a["truth_suspicious"] for a in alerts),
         "casefile": {

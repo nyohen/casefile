@@ -8,6 +8,19 @@
   },
   "runs": [
     {
+      "retriever": "bge-small-en-v1.5",
+      "retrieval_unhinted": {
+        "tfidf": {
+          "recall_at_1_pct": 80.0,
+          "recall_at_4_pct": 100.0,
+          "n": 30
+        },
+        "bge-small-en-v1.5": {
+          "recall_at_1_pct": 80.0,
+          "recall_at_4_pct": 100.0,
+          "n": 30
+        }
+      },
       "label": "stub fault_rate=0.0",
       "provider": "stub",
       "fault_rate": 0.0,
@@ -15,13 +28,13 @@
       "n_suspicious": 30,
       "casefile": {
         "citation_accuracy_pct": 100.0,
-        "claims_emitted": 245,
+        "claims_emitted": 244,
         "verified_cases_pct": 100.0,
         "needs_manual_review_pct": 0.0,
         "mean_loops": 0,
         "max_loops": 0,
-        "latency_ms_p50": 4,
-        "latency_ms_p99": 11
+        "latency_ms_p50": 13,
+        "latency_ms_p99": 266
       },
       "baseline_no_verifier": {
         "citation_accuracy_pct": 100.0,
@@ -31,7 +44,7 @@
       "pattern_accuracy_pct": 96.67,
       "context_recall": {
         "any_true_pattern_indicator_retrieved_pct": 100.0,
-        "indicator_level_recall_pct": 96.97
+        "indicator_level_recall_pct": 95.45
       },
       "escalation": {
         "precision_pct": 79.41,
@@ -45,11 +58,24 @@
       "verifier_on_injected_faults": {
         "claims_with_injected_fault": 0,
         "flagged_pct": null,
-        "clean_claims": 245,
+        "clean_claims": 244,
         "false_alarm_pct": 0.0
       }
     },
     {
+      "retriever": "bge-small-en-v1.5",
+      "retrieval_unhinted": {
+        "tfidf": {
+          "recall_at_1_pct": 80.0,
+          "recall_at_4_pct": 100.0,
+          "n": 30
+        },
+        "bge-small-en-v1.5": {
+          "recall_at_1_pct": 80.0,
+          "recall_at_4_pct": 100.0,
+          "n": 30
+        }
+      },
       "label": "stub fault_rate=0.3",
       "provider": "stub",
       "fault_rate": 0.3,
@@ -57,13 +83,13 @@
       "n_suspicious": 30,
       "casefile": {
         "citation_accuracy_pct": 100.0,
-        "claims_emitted": 242,
+        "claims_emitted": 241,
         "verified_cases_pct": 94.0,
         "needs_manual_review_pct": 6.0,
         "mean_loops": 1.26,
         "max_loops": 3,
-        "latency_ms_p50": 8,
-        "latency_ms_p99": 46
+        "latency_ms_p50": 26,
+        "latency_ms_p99": 67
       },
       "baseline_no_verifier": {
         "citation_accuracy_pct": 70.37,
@@ -73,7 +99,7 @@
       "pattern_accuracy_pct": 96.67,
       "context_recall": {
         "any_true_pattern_indicator_retrieved_pct": 100.0,
-        "indicator_level_recall_pct": 96.97
+        "indicator_level_recall_pct": 95.45
       },
       "escalation": {
         "precision_pct": 79.41,
@@ -85,13 +111,26 @@
         "threshold": 0.5
       },
       "verifier_on_injected_faults": {
-        "claims_with_injected_fault": 101,
+        "claims_with_injected_fault": 100,
         "flagged_pct": 100.0,
-        "clean_claims": 456,
+        "clean_claims": 455,
         "false_alarm_pct": 0.0
       }
     },
     {
+      "retriever": "bge-small-en-v1.5",
+      "retrieval_unhinted": {
+        "tfidf": {
+          "recall_at_1_pct": 80.0,
+          "recall_at_4_pct": 100.0,
+          "n": 30
+        },
+        "bge-small-en-v1.5": {
+          "recall_at_1_pct": 80.0,
+          "recall_at_4_pct": 100.0,
+          "n": 30
+        }
+      },
       "label": "stub fault_rate=0.6",
       "provider": "stub",
       "fault_rate": 0.6,
@@ -99,13 +138,13 @@
       "n_suspicious": 30,
       "casefile": {
         "citation_accuracy_pct": 100.0,
-        "claims_emitted": 216,
-        "verified_cases_pct": 54.0,
-        "needs_manual_review_pct": 46.0,
+        "claims_emitted": 214,
+        "verified_cases_pct": 52.0,
+        "needs_manual_review_pct": 48.0,
         "mean_loops": 2.5,
         "max_loops": 3,
-        "latency_ms_p50": 14,
-        "latency_ms_p99": 41
+        "latency_ms_p50": 45,
+        "latency_ms_p99": 93
       },
       "baseline_no_verifier": {
         "citation_accuracy_pct": 40.0,
@@ -115,7 +154,7 @@
       "pattern_accuracy_pct": 96.67,
       "context_recall": {
         "any_true_pattern_indicator_retrieved_pct": 100.0,
-        "indicator_level_recall_pct": 96.97
+        "indicator_level_recall_pct": 95.45
       },
       "escalation": {
         "precision_pct": 79.41,
@@ -127,9 +166,9 @@
         "threshold": 0.5
       },
       "verifier_on_injected_faults": {
-        "claims_with_injected_fault": 310,
+        "claims_with_injected_fault": 317,
         "flagged_pct": 100.0,
-        "clean_claims": 550,
+        "clean_claims": 539,
         "false_alarm_pct": 0.0
       }
     }

@@ -6,6 +6,7 @@ __pycache__/
 *.env
 data/*.db
 data/*.joblib
+data/models/
 data/eval_results.json
 frontend/node_modules/
 frontend/dist/

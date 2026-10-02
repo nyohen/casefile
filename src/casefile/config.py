@@ -19,3 +19,6 @@ PROVIDER = os.environ.get("CASEFILE_PROVIDER", "stub")
 ANTHROPIC_MODEL = os.environ.get("CASEFILE_ANTHROPIC_MODEL", "claude-sonnet-5-5")
 # Stub-only: probability that the stub writer corrupts a claim. Lets us exercise the verifier loop.
 STUB_FAULT_RATE = float(os.environ.get("CASEFILE_FAULT_RATE", "0"))
+
+# Indicator retrieval: "auto" (bge-small if loadable, else TF-IDF) | "bge" (fail if unavailable) | "tfidf"
+RETRIEVER = os.environ.get("CASEFILE_RETRIEVER", "auto")
