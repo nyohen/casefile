@@ -1,0 +1,33 @@
+{
+  "_note": "PARAPHRASED summaries written by the project author in the style of FINTRAC's published ML/TF indicators for financial entities. They are NOT verbatim FINTRAC text and are NOT official. Replace with the real corpus (https://fintrac-canafe.canada.ca/guidance-directives/transaction-operation/indicators-indicateurs/fin_mltf-eng) before any real use. [VERIFY]",
+  "source": "paraphrase of FINTRAC ML/TF indicators (financial entities) - unofficial",
+  "indicators": [
+    {"id": "FIN-01", "category": "Structure of transactions", "patterns": ["fan_in"],
+     "text": "Many unrelated parties send funds into a single account over a short period, and the funds are then moved onward quickly, with no apparent business reason for the volume of senders.",
+     "support": {"min_distinct_senders": 10}},
+    {"id": "FIN-02", "category": "Structure of transactions", "patterns": ["fan_out"],
+     "text": "A large amount arrives in an account and is promptly dispersed in smaller transfers to many different recipients.",
+     "support": {"min_distinct_recipients": 10}},
+    {"id": "FIN-03", "category": "Structure of transactions", "patterns": ["cycle"],
+     "text": "Funds travel through a chain of accounts and return to or near their origin, in a circular flow with no clear economic purpose.",
+     "support": {"require_cycle": true}},
+    {"id": "FIN-04", "category": "Transactions below reporting thresholds", "patterns": ["structuring"],
+     "text": "A client makes repeated transfers or deposits just under the reporting threshold, which suggests the amounts are being split to avoid triggering a report.",
+     "support": {"min_near_threshold": 4}},
+    {"id": "FIN-05", "category": "Account activity", "patterns": ["pass_through"],
+     "text": "The account is used as a pass-through: large incoming funds leave again within hours or days, in nearly the same total amount, so little stays in the account.",
+     "support": {"min_out_in_ratio": 0.9, "max_pass_hours": 72}},
+    {"id": "FIN-06", "category": "Account activity", "patterns": ["pass_through", "fan_in", "fan_out"],
+     "text": "Rapid movement of funds in and out of an account with no apparent legitimate business purpose or link to the client's expected activity.",
+     "support": {"min_out_in_ratio": 0.8, "max_pass_hours": 96}},
+    {"id": "FIN-07", "category": "Account activity", "patterns": ["fan_in"],
+     "text": "Many small or moderate incoming transfers are aggregated into a large sum that is out of line with the account's normal activity.",
+     "support": {"min_distinct_senders": 5, "min_sum_in": 5000}},
+    {"id": "FIN-08", "category": "Related accounts", "patterns": ["cycle"],
+     "text": "Several accounts transact with one another in a loop, passing similar amounts around the group.",
+     "support": {"require_cycle": true}},
+    {"id": "FIN-09", "category": "Transactions below reporting thresholds", "patterns": ["structuring"],
+     "text": "Frequent cash or wire transfers of similar large-but-sub-threshold amounts to the same counterparty within a few days.",
+     "support": {"min_near_threshold": 3, "min_cash_or_wire": 3}}
+  ]
+}
