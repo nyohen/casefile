@@ -93,7 +93,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173 (proxies 
 
 Useful env vars: `CASEFILE_RETRIEVER=auto|bge|tfidf` (default `auto`: bge-small if loadable, else TF-IDF with a log warning; `bge` fails loudly), `CASEFILE_TRACING=phoenix` (+ `PHOENIX_COLLECTOR_ENDPOINT`), `CASEFILE_PROVIDER=stub|anthropic` (default `stub`), `ANTHROPIC_API_KEY` (never commit it; `.env` is git-ignored), `CASEFILE_ANTHROPIC_MODEL`, and `CASEFILE_FAULT_RATE=0.4` (stub only: makes the writer deliberately wrong so you can watch the verifier loop in the UI).
 
-Docker (files written, **not built or run on the authoring machine**; its Docker daemon was not running, so CI is the first real test):
+Docker (image **built and run locally 2026-10-02** on Rancher Desktop/arm64: `/api/health` returned OK and the UI returned 200; the CI `docker` job has not run yet). Behind a TLS-inspecting proxy add `--secret id=ca,src=<ca-bundle.pem>` to `docker build`:
 
 ```bash
 docker compose up --build        # http://localhost:8000 ; ledger + risk model are built on first start into a volume
@@ -139,7 +139,7 @@ Latency (no LLM calls, bge-small on CPU): p50 13 ms / p99 281 ms per case at rat
 - **Retrieval uses real embeddings but is small.** bge-small over 9 short sentences; no vector database (in-memory matrix), no `bge-reranker` (the rerank stage is the pattern-tag boost). See the retrieval row above: no measured gain over TF-IDF.
 - **Not built vs the spec:** PostgreSQL + pgvector (the Docker daemon was not running on the build machine, so I did not try; SQLite stays), `bge-reranker` cross-encoder, Ragas metrics (need an LLM judge and there is no API key), publishing the model to the HF Hub with skops, AWS deploy, demo video, LLM entailment judge for indicators (support is checked by deterministic rules instead), LLM-planned tool use (the investigator runs a fixed tool plan).
 - **UI was driven in headless Google Chrome (puppeteer-core)**: load, select an alert, watch the repair loop, hover a sentence, record a decision, with fault injection at 0.4 and 0.9. That found and fixed: the advisory action rendering blank (it was read from state before the human-gate node wrote it), the browser tab titled "RootCause", the loop label overlapping its arc, and "1 transfers" grammar. Not checked: other browsers, narrow screens, accessibility. The scripted check is not in the repo.
-- **The Docker image and the `docker` CI job have never been run.** The Dockerfile's `serve --build-if-missing` path was exercised outside Docker (fresh data dir; API and UI answered), but the image build itself is untested.
+- **The `docker` CI job has never been run.** The image itself was built and smoke-tested locally on 2026-10-02 (health + UI). Under a corporate TLS proxy the npm step needs the optional `--secret id=ca,...` CA bundle.
 - **Phoenix tracing works but is opt-in and thin**: with the stub there are no LLM calls, so traces show graph-node spans and latency only (verified: 3 cases produced 3 traces in a local Phoenix 20.19 server). No token/cost data exists until the Anthropic provider is run.
 - Checkpointing is in-memory (`MemorySaver`): a server restart loses paused cases (the case row is persisted to SQLite before the human gate).
 - Escalation threshold 0.5 is not tuned. Eval set is 50 alerts: small; percentages move in 2% steps per alert.

@@ -1,10 +1,13 @@
 # syntax=docker/dockerfile:1
-# NOTE: written but NOT built on the authoring machine (Docker daemon was not running); CI builds it.
+# Built and run on Rancher Desktop (arm64) 2026-10-02: health endpoint and UI respond.
 
 FROM node:20-slim AS ui
 WORKDIR /ui
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+# Behind a TLS-inspecting corporate proxy, pass its CA bundle as an optional secret (verification stays ON):
+#   docker build --secret id=ca,src=/path/to/ca-bundle.pem -t casefile .
+RUN --mount=type=secret,id=ca,required=false \
+    sh -c 'if [ -f /run/secrets/ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca; fi; npm ci --no-audit --no-fund'
 COPY frontend/ ./
 RUN npm run build
 
