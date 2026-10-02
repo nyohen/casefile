@@ -1,0 +1,218 @@
+"""LLM provider interface + two implementations.
+
+``StubProvider``       deterministic, offline, template-based "writer". It is NOT a language model:
+                       it renders claims from the dossier with string templates. It exists so the
+                       graph, verifier, API, UI and tests run with no API key. It can also inject
+                       controlled faults (``fault_rate``) to prove the verifier catches errors.
+``AnthropicProvider``  real model via the ``anthropic`` SDK (needs ANTHROPIC_API_KEY). Not exercised
+                       by the test-suite or the published numbers (no key was available when built).
+
+Only the *Writer* needs an LLM. Investigation tools, retrieval, verification and risk scoring are
+deterministic code by design.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import random
+import re
+from typing import Any, Protocol
+
+from . import config
+from .claims import Claim, money
+from .indicators import check_support, load_indicators
+
+
+class LLMProvider(Protocol):
+    name: str
+
+    def write(self, dossier: dict[str, Any], prior: list[Claim], errors: list[dict], attempt: int) -> list[Claim]:
+        """Return the full list of claims. ``prior``/``errors`` are the previous attempt and the
+        verifier's complaints about it (empty on the first attempt)."""
+
+    def baseline(self, dossier: dict[str, Any]) -> list[Claim]:
+        """The spec's single-prompt baseline: raw transactions in, narrative out, no tools/verifier."""
+
+
+# --------------------------------------------------------------------------------------------------
+# Evidence selection shared by the stub and by tests: which transactions back which statement.
+# --------------------------------------------------------------------------------------------------
+def _ids(txns: list[dict]) -> list[int]:
+    return [t["id"] for t in txns]
+
+
+def evidence_for(ind_support: dict[str, Any], dossier: dict[str, Any]) -> list[int]:
+    acct, txns, f = dossier["account"], dossier["txns"], dossier["features"]
+    if ind_support.get("require_cycle"):
+        return sorted(set(f["cycle_txn_ids"]))
+    if "min_near_threshold" in ind_support:
+        return _ids([t for t in txns if t["from_account"] == acct and 9000 <= t["amount"] < 10000])
+    if "min_distinct_senders" in ind_support:
+        return _ids([t for t in txns if t["to_account"] == acct])
+    if "min_distinct_recipients" in ind_support:
+        return _ids([t for t in txns if t["from_account"] == acct])
+    return _ids(txns)  # pass-through style: need both directions
+
+
+class StubProvider:
+    name = "stub"
+
+    def __init__(self, fault_rate: float | None = None):
+        self.fault_rate = config.STUB_FAULT_RATE if fault_rate is None else fault_rate
+
+    # -- claim templates ------------------------------------------------------------------------
+    def _templates(self, d: dict[str, Any], include_indicators: bool, banned: set[str]) -> list[Claim]:
+        acct, txns = d["account"], d["txns"]
+        ins = [t for t in txns if t["to_account"] == acct]
+        outs = [t for t in txns if t["from_account"] == acct]
+        out: list[Claim] = []
+        day = lambda ts: ts[:10]
+        if ins:
+            out.append(Claim(
+                f"Between {day(ins[0]['ts'])} and {day(ins[-1]['ts'])}, account {acct} received {len(ins)} transfers "
+                f"totalling {money(sum(t['amount'] for t in ins))} from {len({t['from_account'] for t in ins})} distinct senders.",
+                _ids(ins), key="inflow"))
+        if outs:
+            out.append(Claim(
+                f"Between {day(outs[0]['ts'])} and {day(outs[-1]['ts'])}, account {acct} sent {len(outs)} transfers "
+                f"totalling {money(sum(t['amount'] for t in outs))} to {len({t['to_account'] for t in outs})} distinct recipients.",
+                _ids(outs), key="outflow"))
+        if txns:
+            big = max(txns, key=lambda t: t["amount"])
+            out.append(Claim(
+                f"The largest single transfer was {money(big['amount'])} from {big['from_account']} to {big['to_account']} "
+                f"on {day(big['ts'])} (#{big['id']}).", [big["id"]], key="largest"))
+        if include_indicators:
+            for c in d["candidates"]:
+                if c["id"] in banned:
+                    continue
+                ev = evidence_for(c["support"], d)
+                if ev:
+                    out.append(Claim(
+                        f"This activity is consistent with FINTRAC indicator {c['id']} ({c['category']}): {c['text']}",
+                        ev, [c["id"]], key=f"ind:{c['id']}"))
+        return out
+
+    # -- fault injection ------------------------------------------------------------------------
+    def _corrupt(self, c: Claim, rng: random.Random, d: dict[str, Any]) -> Claim:
+        """Introduce ONE realistic LLM-style mistake. Kinds that do not apply are skipped."""
+        s = c.sentence
+        kinds = ["fake_number"]
+        if re.search(r"\$[\d,]+\.\d{2}", s): kinds.append("amount")
+        if re.search(r"\d{4}-\d{2}-\d{2}", s): kinds.append("date")
+        if re.search(r"\bA\d{5}\b", s): kinds.append("account")
+        if re.search(r"\d+ (?:transfers|distinct senders|distinct recipients)", s): kinds.append("count")
+        kinds.append("txn_id")
+        if c.indicator_ids: kinds.append("bad_indicator")
+        kind = rng.choice(kinds)
+        if kind == "amount":
+            m = re.search(r"\$([\d,]+\.\d{2})", s)
+            v = float(m.group(1).replace(",", "")) * rng.choice([1.1, 0.9, 1.01]) + 0.37
+            s = s[:m.start()] + money(v) + s[m.end():]
+        elif kind == "date":
+            m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)
+            s = s[:m.start()] + f"{m.group(1)}-{m.group(2)}-{(int(m.group(3)) % 27) + 1:02d}" + s[m.end():]
+            if s == c.sentence:  # day already matched the shifted value
+                s = s.replace(m.group(0), f"{m.group(1)}-{m.group(2)}-28", 1)
+        elif kind == "account":
+            m = re.search(r"\bA\d{5}\b", s)
+            s = s[:m.start()] + "A99999" + s[m.end():]
+        elif kind == "count":
+            m = re.search(r"(\d+) (transfers|distinct senders|distinct recipients)", s)
+            s = s[:m.start()] + f"{int(m.group(1)) + 3} {m.group(2)}" + s[m.end():]
+        elif kind == "fake_number":
+            s = s.rstrip(".") + ", within 14 hours."
+        elif kind == "txn_id":
+            c.transaction_ids = c.transaction_ids + [10_000_000 + rng.randint(0, 999)]
+        elif kind == "bad_indicator":
+            # a *real* fault: an indicator whose support conditions fail even on the whole alert window
+            inds = load_indicators()
+            wrong = [i for i in d["all_indicator_ids"] if i not in d["supported_ids"]
+                     and check_support(inds[i], d["features"])]
+            if wrong:
+                c.indicator_ids = c.indicator_ids + [rng.choice(sorted(wrong))]
+            else:
+                c.transaction_ids = c.transaction_ids + [10_000_000]
+                kind = "txn_id"
+        c.sentence, c.meta["injected_fault"] = s, kind
+        return c
+
+    def _maybe_fault(self, claims: list[Claim], d: dict[str, Any], attempt: int) -> list[Claim]:
+        for c in claims:
+            seed = int(hashlib.sha256(f"{d['alert_id']}|{attempt}|{c.key}".encode()).hexdigest(), 16)
+            rng = random.Random(seed)
+            if rng.random() < self.fault_rate:
+                self._corrupt(c, rng, d)
+        return claims
+
+    # -- interface ------------------------------------------------------------------------------
+    def write(self, dossier, prior, errors, attempt):
+        banned = {i for e in errors if e.get("code") == "indicator_unsupported" for i in [e.get("indicator_id", "")]}
+        fresh = self._templates(dossier, True, banned)
+        if not prior:
+            return self._maybe_fault(fresh, dossier, attempt)
+        # Repair: keep claims that passed, regenerate only the ones that failed (a real LLM would
+        # rewrite the lot; keeping verified claims is the cheap deterministic equivalent).
+        ok = {c.key: c for c in prior if c.verified}
+        redo = [c for c in fresh if c.key not in ok]
+        redo = self._maybe_fault(redo, dossier, attempt)
+        merged = {c.key: c for c in fresh}
+        merged.update({c.key: c for c in redo}); merged.update(ok)
+        return [merged[c.key] for c in fresh]
+
+    def baseline(self, dossier):
+        claims = self._templates(dossier, False, set())
+        return self._maybe_fault(claims, dossier, attempt=0)
+
+
+SYSTEM_PROMPT = """You are an AML investigation assistant. Write a case narrative as a JSON list of claims:
+[{"sentence": str, "transaction_ids": [int], "indicator_ids": [str]}]
+Rules: every sentence must be backed by the transaction IDs it lists (and only those). Write money as $1,234.56,
+dates as YYYY-MM-DD, accounts as given, and refer to transactions as #<id>. Do NOT include any other numerals.
+Only cite indicator IDs from the provided candidates. Never recommend filing a report; a human decides.
+Output JSON only."""
+
+
+class AnthropicProvider:
+    """Real-LLM writer. Untested against the live API in this repo (no key at build time)."""
+    name = "anthropic"
+
+    def __init__(self, model: str | None = None):
+        import anthropic  # optional dependency
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise RuntimeError("ANTHROPIC_API_KEY is not set")
+        self.client = anthropic.Anthropic()
+        self.model = model or config.ANTHROPIC_MODEL
+        self.usage = {"input_tokens": 0, "output_tokens": 0}
+
+    def _call(self, user: str) -> list[Claim]:
+        resp = self.client.messages.create(model=self.model, max_tokens=4000, system=SYSTEM_PROMPT,
+                                           messages=[{"role": "user", "content": user}])
+        self.usage["input_tokens"] += resp.usage.input_tokens
+        self.usage["output_tokens"] += resp.usage.output_tokens
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        data = json.loads(text[text.index("["): text.rindex("]") + 1])
+        return [Claim(str(c["sentence"]), [int(i) for i in c.get("transaction_ids", [])],
+                      [str(i) for i in c.get("indicator_ids", [])], key=f"c{n}") for n, c in enumerate(data)]
+
+    def write(self, dossier, prior, errors, attempt):
+        payload = {"account": dossier["account"], "window": dossier["window"], "transactions": dossier["txns"][:200],
+                   "candidate_indicators": [{k: c[k] for k in ("id", "category", "text")} for c in dossier["candidates"]]}
+        msg = json.dumps(payload)
+        if errors:
+            msg += "\n\nYour previous draft failed verification. Fix these errors:\n" + json.dumps(errors)
+        return self._call(msg)
+
+    def baseline(self, dossier):
+        payload = {"account": dossier["account"], "transactions": dossier["txns"][:200]}
+        return self._call(json.dumps(payload))
+
+
+def get_provider(name: str | None = None) -> LLMProvider:
+    name = (name or config.PROVIDER).lower()
+    if name == "anthropic":
+        return AnthropicProvider()
+    if name == "stub":
+        return StubProvider()
+    raise ValueError(f"unknown provider {name!r}")

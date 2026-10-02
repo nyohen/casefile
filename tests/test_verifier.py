@@ -1,0 +1,84 @@
+"""The verifier is the heart of the project, so it gets the most tests: one per error class."""
+import pytest
+
+from casefile import db
+from casefile.claims import Claim
+from casefile.verifier import verify_claim
+
+ACCT = "A00001"
+
+
+@pytest.fixture()
+def con(tiny_db):
+    c = db.ledger_ro(tiny_db)
+    yield c
+    c.close()
+
+
+def codes(con, sentence, tx, ind=()):
+    return {e["code"] for e in verify_claim(con, ACCT, Claim(sentence, list(tx), list(ind)))}
+
+
+def test_correct_claim_passes(con):
+    s = "Between 2026-02-01 and 2026-02-02, account A00001 received 3 transfers totalling $3,500.75 from 3 distinct senders."
+    assert codes(con, s, [1, 2, 3]) == set()
+
+
+def test_single_amount_and_txn_ref_pass(con):
+    assert codes(con, "A00002 sent $1,000.50 to A00001 on 2026-02-01 (#1).", [1]) == set()
+
+
+def test_wrong_amount(con):
+    assert "amount_mismatch" in codes(con, "A00002 sent $1,000.51 to A00001.", [1])
+
+
+def test_wrong_total(con):
+    assert "amount_mismatch" in codes(con, "These received $3,500.00 in total.", [1, 2, 3])
+
+
+def test_wrong_date(con):
+    assert "date_mismatch" in codes(con, "A00002 sent funds on 2026-02-09.", [1])
+
+
+def test_date_range_must_span_cited_transfers(con):
+    # 2026-02-02 is a real date of a cited transfer, but not the FIRST one
+    assert "date_range_mismatch" in codes(con, "Between 2026-02-02 and 2026-02-02, A00001 received 3 transfers.", [1, 2, 3])
+
+
+def test_unknown_transaction(con):
+    assert "txn_not_found" in codes(con, "A00002 sent funds.", [1, 999])
+
+
+def test_inline_ref_must_be_cited(con):
+    assert "txn_ref_not_cited" in codes(con, "See also #4 for the outflow.", [1])
+
+
+def test_uncited_claim(con):
+    assert "uncited" in codes(con, "Something happened.", [])
+
+
+def test_account_not_in_cited_transfers(con):
+    assert "account_mismatch" in codes(con, "A00005 sent funds to A00001.", [1])
+
+
+def test_count_mismatch(con):
+    assert "count_mismatch" in codes(con, "A00001 received 4 transfers from 3 distinct senders.", [1, 2, 3])
+    assert "count_mismatch" in codes(con, "A00001 received 3 transfers from 2 distinct senders.", [1, 2, 3])
+
+
+def test_unknown_number_rejected(con):
+    assert "unverified_number" in codes(con, "A00002 sent funds within 14 hours.", [1])
+
+
+def test_indicator_supported_and_unsupported(con):
+    # FIN-04 needs >= 4 sub-threshold transfers; the cited set has only one ($9,500.00)
+    assert "indicator_unsupported" in codes(con, "Consistent with FIN-04 (x).", [4, 5], ["FIN-04"])
+    assert "indicator_unknown" in codes(con, "Consistent with FIN-99.", [1], ["FIN-99"])
+
+
+def test_indicator_named_but_not_cited(con):
+    assert "indicator_not_cited" in codes(con, "This matches FIN-01.", [1, 2, 3])
+
+
+def test_fan_in_indicator_needs_ten_senders(con):
+    assert "indicator_unsupported" in codes(con, "Matches FIN-01.", [1, 2, 3], ["FIN-01"])

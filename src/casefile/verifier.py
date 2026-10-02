@@ -1,0 +1,128 @@
+"""The deterministic Verifier: the core of the project.
+
+For every claim, plain Python + SQL (no LLM) checks that
+  1. every cited transaction ID exists in the ledger,
+  2. every ``#id`` mentioned in the sentence is among the cited IDs,
+  3. every dollar amount equals a cited transfer, or the sum of cited inflows / outflows / all,
+  4. every date is the date of a cited transfer (and "between D1 and D2" spans the cited transfers exactly),
+  5. every account ID is the alert account or a party to a cited transfer,
+  6. every "N transfers / distinct senders / distinct recipients" count matches the cited set,
+  7. NO other numeral appears (unknown numbers are rejected, not ignored),
+  8. every cited indicator exists and its support conditions hold on the cited transfers.
+
+The verifier reads the ledger by its own queries (it does not trust the dossier the writer saw), and
+returns specific, machine-readable errors that are fed back to the Investigator/Writer.
+"""
+from __future__ import annotations
+
+import re
+import sqlite3
+from typing import Any
+
+from .claims import Claim
+from .features import compute_features
+from .indicators import check_support, load_indicators
+
+_MONEY = re.compile(r"\$([\d,]+\.\d{2})")
+_DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_RANGE = re.compile(r"[Bb]etween (\d{4}-\d{2}-\d{2}) and (\d{4}-\d{2}-\d{2})")
+_ACCT = re.compile(r"\bA\d{5}\b")
+_TXREF = re.compile(r"#(\d+)")
+_COUNT = re.compile(r"\b(\d+) (distinct senders|distinct recipients|transfers|transactions)\b")
+_IND = re.compile(r"\bFIN-\d+\b")
+_ANY_NUM = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _cents(x: float) -> int:
+    return int(round(x * 100))
+
+
+def _err(code: str, detail: str, **extra: str) -> dict[str, str]:
+    return {"code": code, "detail": detail, **extra}
+
+
+def fetch_txns(con: sqlite3.Connection, ids: list[int]) -> list[dict[str, Any]]:
+    if not ids:
+        return []
+    q = ",".join("?" * len(ids))
+    return [dict(r) for r in con.execute(
+        f"SELECT id, ts, from_account, to_account, amount, currency, payment_format FROM transactions WHERE id IN ({q})", ids)]
+
+
+def verify_claim(con: sqlite3.Connection, account: str, claim: Claim) -> list[dict[str, str]]:
+    errors: list[dict[str, str]] = []
+    cited = sorted(set(claim.transaction_ids))
+    txns = fetch_txns(con, cited)
+    found = {t["id"] for t in txns}
+
+    # (1) citations exist
+    for i in cited:
+        if i not in found:
+            errors.append(_err("txn_not_found", f"cited transaction #{i} does not exist in the ledger"))
+    if not cited:
+        errors.append(_err("uncited", "claim cites no transactions"))
+
+    s = claim.sentence
+    # (2) inline #id references must be cited
+    for m in _TXREF.finditer(s):
+        if int(m.group(1)) not in found:
+            errors.append(_err("txn_ref_not_cited", f"sentence mentions #{m.group(1)} which is not a cited, existing transaction"))
+
+    ins = [t for t in txns if t["to_account"] == account]
+    outs = [t for t in txns if t["from_account"] == account]
+    # (3) amounts
+    allowed = {_cents(t["amount"]) for t in txns}
+    allowed |= {_cents(sum(t["amount"] for t in txns)), _cents(sum(t["amount"] for t in ins)), _cents(sum(t["amount"] for t in outs))}
+    for m in _MONEY.finditer(s):
+        if _cents(float(m.group(1).replace(",", ""))) not in allowed:
+            errors.append(_err("amount_mismatch", f"${m.group(1)} matches no cited transfer or cited inflow/outflow/total"))
+    # (4) dates
+    dates = {t["ts"][:10] for t in txns}
+    for m in _DATE.finditer(s):
+        if m.group(1) not in dates:
+            errors.append(_err("date_mismatch", f"date {m.group(1)} is not the date of any cited transfer"))
+    # (4b) "Between D1 and D2" must span exactly the earliest and latest cited transfer
+    for m in _RANGE.finditer(s):
+        if dates and (m.group(1), m.group(2)) != (min(dates), max(dates)):
+            errors.append(_err("date_range_mismatch", f"'between {m.group(1)} and {m.group(2)}' but cited transfers span {min(dates)}..{max(dates)}"))
+    # (5) accounts
+    parties = {account} | {t["from_account"] for t in txns} | {t["to_account"] for t in txns}
+    for m in _ACCT.finditer(s):
+        if m.group(0) not in parties:
+            errors.append(_err("account_mismatch", f"account {m.group(0)} is not a party to any cited transfer"))
+    # (6) counts
+    for m in _COUNT.finditer(s):
+        n, what = int(m.group(1)), m.group(2)
+        actual = {"distinct senders": len({t["from_account"] for t in ins}),
+                  "distinct recipients": len({t["to_account"] for t in outs})}.get(what, len(txns))
+        if n != actual:
+            errors.append(_err("count_mismatch", f"sentence says {n} {what}, cited transfers show {actual}"))
+    # (7) leftover numerals
+    rest = s
+    for pat in (_MONEY, _DATE, _ACCT, _TXREF, _COUNT, _IND):
+        rest = pat.sub(" ", rest)
+    for m in _ANY_NUM.finditer(rest):
+        errors.append(_err("unverified_number", f"number '{m.group(0)}' is not tied to any checkable ledger fact"))
+    # (8) indicators
+    inds = load_indicators()
+    f = compute_features(account, txns) if txns else None
+    for iid in claim.indicator_ids:
+        if iid not in inds:
+            errors.append(_err("indicator_unknown", f"indicator {iid} is not in the corpus", indicator_id=iid))
+        elif f is not None:
+            for why in check_support(inds[iid], f):
+                errors.append(_err("indicator_unsupported", f"{iid}: {why}", indicator_id=iid))
+    for m in _IND.finditer(s):  # an indicator named in prose must also be cited (and so checked)
+        if m.group(0) not in claim.indicator_ids:
+            errors.append(_err("indicator_not_cited", f"sentence names {m.group(0)} but does not cite it", indicator_id=m.group(0)))
+    return errors
+
+
+def verify_claims(con: sqlite3.Connection, account: str, claims: list[Claim]) -> tuple[list[Claim], list[dict[str, str]]]:
+    """Annotate each claim (verified/errors) and return (claims, all errors)."""
+    all_errors: list[dict[str, str]] = []
+    for c in claims:
+        c.errors = verify_claim(con, account, c)
+        c.verified = not c.errors
+        all_errors += [{**e, "claim_key": c.key} for e in c.errors]
+    return claims, all_errors
