@@ -1,0 +1,32 @@
+[project]
+name = "casefile"
+version = "0.1.0"
+description = "AML alert investigation assistant where every number is verified against the ledger"
+requires-python = ">=3.11"
+dependencies = [
+  "langgraph>=1.0",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "scikit-learn>=1.4",
+  "numpy>=1.26",
+  "joblib>=1.3",
+  "pydantic>=2",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.40"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+casefile = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
