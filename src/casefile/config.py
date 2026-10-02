@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = Path(os.environ.get("CASEFILE_DATA_DIR", ROOT / "data"))
 DB_PATH = Path(os.environ.get("CASEFILE_DB", DATA_DIR / "casefile.db"))
 MODEL_PATH = Path(os.environ.get("CASEFILE_MODEL_PATH", DATA_DIR / "risk_model.joblib"))
+UI_DIR = Path(os.environ.get("CASEFILE_UI_DIR", ROOT / "frontend" / "dist"))
 EVAL_OUT = DATA_DIR / "eval_results.json"
 
 # Agent

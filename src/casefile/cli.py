@@ -19,6 +19,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="casefile")
     p.add_argument("cmd", choices=["build", "eval", "serve"])
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 inside a container")
+    p.add_argument("--build-if-missing", action="store_true", help="serve: build the ledger/model first if absent")
     a = p.parse_args(argv)
     if a.cmd == "build":
         build()
@@ -32,8 +34,12 @@ def main(argv: list[str] | None = None) -> int:
             print("CI GATE FAILED: citation accuracy < 100% for", bad, file=sys.stderr)
             return 1
     else:
+        from . import config
+        if a.build_if_missing and not (config.DB_PATH.exists() and config.MODEL_PATH.exists()):
+            config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+            build()
         import uvicorn
-        uvicorn.run("casefile.api:app", host="127.0.0.1", port=a.port)
+        uvicorn.run("casefile.api:app", host=a.host, port=a.port)
     return 0
 
 

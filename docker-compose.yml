@@ -1,0 +1,15 @@
+# Single service: SQLite ledger lives in the named volume. Postgres + pgvector is NOT wired in (see DECISIONS D-02/D-14).
+services:
+  casefile:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      CASEFILE_PROVIDER: ${CASEFILE_PROVIDER:-stub}       # stub | anthropic
+      CASEFILE_RETRIEVER: ${CASEFILE_RETRIEVER:-auto}     # auto | bge | tfidf
+      CASEFILE_FAULT_RATE: ${CASEFILE_FAULT_RATE:-0}      # stub only: make the writer wrong on purpose
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}           # only for CASEFILE_PROVIDER=anthropic; never commit
+    volumes:
+      - casefile-data:/data
+volumes:
+  casefile-data:
