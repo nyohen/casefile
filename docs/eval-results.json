@@ -1,0 +1,137 @@
+{
+  "risk_model_test_metrics": {
+    "n_train": 206,
+    "n_test": 143,
+    "test_positive_rate": 0.7902,
+    "test_auc": 0.9838,
+    "test_average_precision": 0.9959
+  },
+  "runs": [
+    {
+      "label": "stub fault_rate=0.0",
+      "provider": "stub",
+      "fault_rate": 0.0,
+      "n_alerts": 50,
+      "n_suspicious": 30,
+      "casefile": {
+        "citation_accuracy_pct": 100.0,
+        "claims_emitted": 245,
+        "verified_cases_pct": 100.0,
+        "needs_manual_review_pct": 0.0,
+        "mean_loops": 0,
+        "max_loops": 0,
+        "latency_ms_p50": 4,
+        "latency_ms_p99": 11
+      },
+      "baseline_no_verifier": {
+        "citation_accuracy_pct": 100.0,
+        "claims": 135,
+        "fully_correct_narratives_pct": 100.0
+      },
+      "pattern_accuracy_pct": 96.67,
+      "context_recall": {
+        "any_true_pattern_indicator_retrieved_pct": 100.0,
+        "indicator_level_recall_pct": 96.97
+      },
+      "escalation": {
+        "precision_pct": 79.41,
+        "recall_pct": 90.0,
+        "tp": 27,
+        "fp": 7,
+        "fn": 3,
+        "tn": 13,
+        "threshold": 0.5
+      },
+      "verifier_on_injected_faults": {
+        "claims_with_injected_fault": 0,
+        "flagged_pct": null,
+        "clean_claims": 245,
+        "false_alarm_pct": 0.0
+      }
+    },
+    {
+      "label": "stub fault_rate=0.3",
+      "provider": "stub",
+      "fault_rate": 0.3,
+      "n_alerts": 50,
+      "n_suspicious": 30,
+      "casefile": {
+        "citation_accuracy_pct": 100.0,
+        "claims_emitted": 242,
+        "verified_cases_pct": 94.0,
+        "needs_manual_review_pct": 6.0,
+        "mean_loops": 1.26,
+        "max_loops": 3,
+        "latency_ms_p50": 8,
+        "latency_ms_p99": 46
+      },
+      "baseline_no_verifier": {
+        "citation_accuracy_pct": 70.37,
+        "claims": 135,
+        "fully_correct_narratives_pct": 28.0
+      },
+      "pattern_accuracy_pct": 96.67,
+      "context_recall": {
+        "any_true_pattern_indicator_retrieved_pct": 100.0,
+        "indicator_level_recall_pct": 96.97
+      },
+      "escalation": {
+        "precision_pct": 79.41,
+        "recall_pct": 90.0,
+        "tp": 27,
+        "fp": 7,
+        "fn": 3,
+        "tn": 13,
+        "threshold": 0.5
+      },
+      "verifier_on_injected_faults": {
+        "claims_with_injected_fault": 101,
+        "flagged_pct": 100.0,
+        "clean_claims": 456,
+        "false_alarm_pct": 0.0
+      }
+    },
+    {
+      "label": "stub fault_rate=0.6",
+      "provider": "stub",
+      "fault_rate": 0.6,
+      "n_alerts": 50,
+      "n_suspicious": 30,
+      "casefile": {
+        "citation_accuracy_pct": 100.0,
+        "claims_emitted": 216,
+        "verified_cases_pct": 54.0,
+        "needs_manual_review_pct": 46.0,
+        "mean_loops": 2.5,
+        "max_loops": 3,
+        "latency_ms_p50": 14,
+        "latency_ms_p99": 41
+      },
+      "baseline_no_verifier": {
+        "citation_accuracy_pct": 40.0,
+        "claims": 135,
+        "fully_correct_narratives_pct": 8.0
+      },
+      "pattern_accuracy_pct": 96.67,
+      "context_recall": {
+        "any_true_pattern_indicator_retrieved_pct": 100.0,
+        "indicator_level_recall_pct": 96.97
+      },
+      "escalation": {
+        "precision_pct": 79.41,
+        "recall_pct": 90.0,
+        "tp": 27,
+        "fp": 7,
+        "fn": 3,
+        "tn": 13,
+        "threshold": 0.5
+      },
+      "verifier_on_injected_faults": {
+        "claims_with_injected_fault": 310,
+        "flagged_pct": 100.0,
+        "clean_claims": 550,
+        "false_alarm_pct": 0.0
+      }
+    }
+  ]
+}
