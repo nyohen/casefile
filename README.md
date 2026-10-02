@@ -4,7 +4,7 @@ An anti-money-laundering (AML) alert investigator where **every sentence in the 
 
 It does the repetitive first pass an AML analyst does by hand: pull the account's history, trace where the money came from and went, match the pattern to regulator-style red flags, and write it up. A human analyst always makes the final call (escalate / close / request info). Casefile never files anything.
 
-> Status: working vertical slice, built in a few hours. Runs fully offline with no API keys. Read **[Honest limits](#honest-limits)** before quoting any number below.
+> Status: working vertical slice. Runs with no API keys (the writer is an offline stub). Indicator retrieval uses real `bge-small-en-v1.5` embeddings when the `embeddings` extra is installed (TF-IDF fallback otherwise). Read **[Honest limits](#honest-limits)** before quoting any number below.
 
 ## Why
 
@@ -14,7 +14,7 @@ An investigation with one wrong amount is worse than none. LLMs write fluent tex
 |---|---|
 | Find alerts, pull transactions, trace 2-hop flow | SQL (read-only, parameterized tools) |
 | Score alert risk | gradient-boosted tabular model |
-| Match behaviour to red-flag indicators | retrieval + rerank + deterministic support check |
+| Match behaviour to red-flag indicators | bge-small embeddings (or TF-IDF) + pattern-tag rerank + deterministic support check |
 | Write the narrative (sentence by sentence, with citations) | **LLM (the only LLM step)** |
 | Check every amount, date, account, ID, count | **deterministic verifier** |
 | Decide | **human** |
@@ -33,7 +33,7 @@ flowchart LR
     M --> H
     DB[(SQLite ledger<br/>read-only for agent)] -.-> I
     DB -.-> V
-    R[(FINTRAC-style<br/>indicator corpus)] -.-> T
+    R[(FINTRAC indicator text<br/>9 verbatim sentences)] -.-> T
     K[Risk model<br/>GradientBoosting] -.-> A
 ```
 
@@ -61,14 +61,16 @@ src/casefile/
   tools.py        read-only parameterized ledger tools (the LLM never writes SQL)
   features.py     pattern features, cycle finder, typology classifier (shared by model/matcher/verifier)
   risk.py         tabular risk model, leakage-controlled train/test split
-  indicators.py   indicator corpus, TF-IDF retrieval + rerank, deterministic support check
+  indicators.py   indicator corpus (verbatim FINTRAC text), bge-small / TF-IDF retrieval + rerank, deterministic support check
+  tracing.py      optional Arize Phoenix tracing (CASEFILE_TRACING=phoenix)
   llm.py          provider interface: offline StubProvider + AnthropicProvider
   verifier.py     the deterministic ledger verifier
   agent.py        the cyclic LangGraph graph + human interrupt
   evalharness.py  50-alert eval + baseline + verifier fault-detection
   api.py          FastAPI (+ SSE stream) ; cli.py: build / eval / serve
 frontend/         React + TypeScript + Vite UI
-tests/            pytest (31 tests)
+tests/            pytest (36 tests)
+Dockerfile, docker-compose.yml, .github/workflows/ci.yml
 docs/             EXPLAIN-BACK.md, eval-results.json (real output of the eval run below)
 DECISIONS.md      design decisions and trade-offs
 ```
@@ -77,10 +79,10 @@ DECISIONS.md      design decisions and trade-offs
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"            # add ".[anthropic]" for the real-LLM provider
+pip install -e ".[dev,embeddings]"  # embeddings = fastembed (real bge-small); optional extras: anthropic, phoenix
 
 python -m casefile.cli build       # generate ledger, alerts, train risk model  (~10 s)
-pytest -q                          # 31 tests, ~10 s
+pytest -q                          # 36 tests, ~15 s  (CASEFILE_RETRIEVER=tfidf for fully offline)
 python -m casefile.cli eval        # prints metrics, writes data/eval_results.json; exit 1 if citation accuracy < 100%
 python -m casefile.cli serve       # API on http://127.0.0.1:8000
 
@@ -89,21 +91,32 @@ cd frontend && npm install && npm run dev      # http://localhost:5173 (proxies 
 #   or: npm run build  -> the API then serves the UI itself at http://127.0.0.1:8000
 ```
 
-Useful env vars: `CASEFILE_PROVIDER=stub|anthropic` (default `stub`), `ANTHROPIC_API_KEY` (never commit it; `.env` is git-ignored), `CASEFILE_ANTHROPIC_MODEL`, and `CASEFILE_FAULT_RATE=0.4` (stub only: makes the writer deliberately wrong so you can watch the verifier loop in the UI).
+Useful env vars: `CASEFILE_RETRIEVER=auto|bge|tfidf` (default `auto`: bge-small if loadable, else TF-IDF with a log warning; `bge` fails loudly), `CASEFILE_TRACING=phoenix` (+ `PHOENIX_COLLECTOR_ENDPOINT`), `CASEFILE_PROVIDER=stub|anthropic` (default `stub`), `ANTHROPIC_API_KEY` (never commit it; `.env` is git-ignored), `CASEFILE_ANTHROPIC_MODEL`, and `CASEFILE_FAULT_RATE=0.4` (stub only: makes the writer deliberately wrong so you can watch the verifier loop in the UI).
+
+Docker (files written, **not built or run on the authoring machine**; its Docker daemon was not running, so CI is the first real test):
+
+```bash
+docker compose up --build        # http://localhost:8000 ; ledger + risk model are built on first start into a volume
+```
+
+Behind a corporate TLS proxy the first bge-small download can fail with `CERTIFICATE_VERIFY_FAILED`; `truststore` (included in the `embeddings` extra) makes Python use the OS trust store, which `indicators.py` does when it is installed. If port 8000 is taken on your machine: `python -m casefile.cli serve --port 8765`.
 
 ## Measured results
 
-Produced by `python -m casefile.cli eval` on this machine; raw output in [`docs/eval-results.json`](docs/eval-results.json). **Everything here is on a synthetic ledger, with the offline stub "writer" (a string template, not a language model).** 50 held-out alerts: 30 truly suspicious (spread across the 5 planted patterns), 20 false positives.
+Produced by `python -m casefile.cli eval` on this machine; raw output in [`docs/eval-results.json`](docs/eval-results.json). **Everything here is on a synthetic ledger, with the offline stub "writer" (a string template, not a language model). Retrieval in this run: real `BAAI/bge-small-en-v1.5` embeddings (ONNX via fastembed) over the real FINTRAC sentences.** 50 held-out alerts: 30 truly suspicious (spread across the 5 planted patterns), 20 false positives.
 
 Ledger: 4,000 accounts, 58,256 transfers (1,909 labelled laundering, 3.3%), 349 alerts from 5 SQL rules.
 
 | Metric | Result |
 |---|---|
-| Citation accuracy of what Casefile emits (all 3 configs below) | **100.0%** (CI gate passes; 245 / 242 / 216 claims) |
+| Citation accuracy of what Casefile emits (all 3 configs below) | **100.0%** (CI gate passes; 244 / 241 / 214 claims) |
 | Pattern accuracy vs planted label (30 suspicious alerts) | 96.67% (29/30) |
-| Context recall: >=1 indicator tagged to the true pattern retrieved | 100% (30/30); indicator-level recall 96.97% |
+| Context recall: >=1 indicator tagged to the true pattern retrieved | 100% (30/30); indicator-level recall 95.45% |
 | Escalation (risk score >= 0.5, untuned) precision / recall | 79.41% / 90.0% (TP 27, FP 7, FN 3, TN 13) |
 | Risk model on held-out split (143 alerts) | AUC 0.984, average precision 0.996 |
+| Stage-1 retrieval alone (pattern-tag rerank OFF): true-pattern indicator in top 1 / top 4 | TF-IDF 80% / 100%; **bge-small 80% / 100%** (30 suspicious alerts, 9-indicator corpus) |
+
+The last row is the honest comparison between the two retrievers: **no measurable difference** on this tiny corpus (top-4 of 9 is nearly saturated and the retrieval query is a templated sentence). The end-to-end context-recall numbers above are mostly carried by the pattern-tag rerank and the deterministic support filter, not by the embeddings. bge-small is real, but it is not shown to be better here.
 
 Baseline vs Casefile, **with the stub writer deliberately corrupting claims at the given rate** (injected faults: wrong amount/date/account/count, fake transaction ID, invented number, unsupported indicator):
 
@@ -113,18 +126,21 @@ Baseline vs Casefile, **with the stub writer deliberately corrupting claims at t
 | 0.3 | 70.37% | 28.0% | 100.0% | 94% / 6% | 1.26 |
 | 0.6 | 40.0% | 8.0% | 100.0% | 54% / 46% | 2.50 |
 
-Verifier quality on those injected faults: of 101 (rate 0.3) and 310 (rate 0.6) deliberately corrupted claims, **100% were flagged**; **0 of 456 / 550 clean claims were falsely flagged.** (An earlier run caught only ~95%: the date check accepted any real date, so a wrong "between" endpoint slipped through. That is now rule 4 above and has a test.)
+Verifier quality on those injected faults: of 100 (rate 0.3) and 317 (rate 0.6) deliberately corrupted claims, **100% were flagged**; **0 of 455 / 539 clean claims were falsely flagged.** (An earlier run caught only ~95%: the date check accepted any real date, so a wrong "between" endpoint slipped through. That is now rule 4 above and has a test.)
 
-Latency (offline, no LLM calls): p50 4 ms / p99 11 ms per case at rate 0.0. Cost is $0 (no API).
+Latency (no LLM calls, bge-small on CPU): p50 13 ms / p99 281 ms per case at rate 0.0 (the p99 is the first case paying the one-off embedding-model load; with TF-IDF the earlier run was p50 4 ms / p99 11 ms). Cost is $0 (no API).
 
 ## Honest limits
 
 - **Synthetic data, not the IBM dataset.** The IBM AML dataset was not downloadable offline, so `generate.py` plants five patterns in a made-up ledger (the spec's own fallback). The patterns are crisp and the benign look-alikes are few, so the risk model and pattern classifier look far better than they would on real data. Treat AUC 0.98 as "the plumbing works", not "this detects money laundering".
 - **The stub writer is a template, not an LLM.** The baseline-vs-Casefile gap above measures how well the verifier loop repairs *injected* mistakes. It says nothing about how often a real LLM errs. `AnthropicProvider` is implemented but was **never run against the live API** (no key at build time); its prompt and JSON parsing are untested.
 - **100% citation accuracy is partly by construction**: Casefile emits only claims that passed the verifier, and the eval re-checks them with the same verifier. The meaningful numbers are the fault-detection rate, the manual-review rate, and the baseline gap. The verifier proves numbers match the ledger; it does not prove the narrative is *insightful* or that an indicator is *legally apt*.
-- **Indicator corpus is paraphrased, not FINTRAC's text.** `src/casefile/data/indicators.json` is 9 author-written summaries in the style of FINTRAC's indicators and is marked unofficial. Swap in the real corpus before any serious use. The $10,000 threshold is likewise a demo value `[VERIFY]`.
-- **Not built vs the spec:** PostgreSQL + pgvector (SQLite + TF-IDF instead), `bge-small` embeddings and `bge-reranker`, Ragas metrics (needs an LLM judge), Arize Phoenix tracing (latency is recorded per case; cost/tokens only tracked in the Anthropic provider), publishing the model to the HF Hub with skops, Docker Compose, AWS deploy, demo video, LLM entailment judge for indicators (support is checked by deterministic rules instead), LLM-planned tool use (the investigator runs a fixed tool plan).
-- **UI was type-checked and production-built, and its API/SSE contract is tested, but I did not open it in a browser**, so layout polish and hover behaviour are unverified by eye.
+- **Indicator corpus: 9 real FINTRAC sentences, hand-mapped.** `src/casefile/data/indicators.json` holds verbatim sentences from FINTRAC's "ML/TF indicators - Financial entities" page (page dated 2025-11-24, fetched 2026-10-02), with FINTRAC's section heading as the category. That is only 9 of the page's many indicators. The `FIN-xx` ids, pattern tags and machine-checkable `support` thresholds are **my own mapping, not FINTRAC's**, and which red flag fits which ledger pattern is a judgement call (several real indicators are generic, e.g. "Transaction is unnecessarily complex for its stated purpose"). A narrative saying "consistent with FINTRAC indicator FIN-07" uses my id, not FINTRAC's. The $10,000 threshold is still a demo value `[VERIFY]`.
+- **Retrieval uses real embeddings but is small.** bge-small over 9 short sentences; no vector database (in-memory matrix), no `bge-reranker` (the rerank stage is the pattern-tag boost). See the retrieval row above: no measured gain over TF-IDF.
+- **Not built vs the spec:** PostgreSQL + pgvector (the Docker daemon was not running on the build machine, so I did not try; SQLite stays), `bge-reranker` cross-encoder, Ragas metrics (need an LLM judge and there is no API key), publishing the model to the HF Hub with skops, AWS deploy, demo video, LLM entailment judge for indicators (support is checked by deterministic rules instead), LLM-planned tool use (the investigator runs a fixed tool plan).
+- **UI was driven in headless Google Chrome (puppeteer-core)**: load, select an alert, watch the repair loop, hover a sentence, record a decision, with fault injection at 0.4 and 0.9. That found and fixed: the advisory action rendering blank (it was read from state before the human-gate node wrote it), the browser tab titled "RootCause", the loop label overlapping its arc, and "1 transfers" grammar. Not checked: other browsers, narrow screens, accessibility. The scripted check is not in the repo.
+- **The Docker image and the `docker` CI job have never been run.** The Dockerfile's `serve --build-if-missing` path was exercised outside Docker (fresh data dir; API and UI answered), but the image build itself is untested.
+- **Phoenix tracing works but is opt-in and thin**: with the stub there are no LLM calls, so traces show graph-node spans and latency only (verified: 3 cases produced 3 traces in a local Phoenix 20.19 server). No token/cost data exists until the Anthropic provider is run.
 - Checkpointing is in-memory (`MemorySaver`): a server restart loses paused cases (the case row is persisted to SQLite before the human gate).
 - Escalation threshold 0.5 is not tuned. Eval set is 50 alerts: small; percentages move in 2% steps per alert.
 - No authentication, audit trail or multi-user support. Production would need those plus drift monitoring and an analyst-feedback loop.

@@ -22,7 +22,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from . import config, db
+from . import config, db, tracing
 from .claims import Claim
 from .features import classify_pattern, compute_features, shift
 from .indicators import check_support, describe_behaviour, get_retriever, load_indicators
@@ -54,6 +54,7 @@ def suggest_action(risk_score: float | None) -> str:
 
 
 def build_graph(provider: LLMProvider, db_path=None, interactive: bool = True, checkpointer=None):
+    tracing.setup()  # no-op unless CASEFILE_TRACING=phoenix
     """Compile the graph. ``interactive=False`` skips the human interrupt (used by the eval harness)."""
 
     def ro() -> LedgerTools:

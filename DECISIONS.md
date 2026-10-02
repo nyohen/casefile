@@ -14,8 +14,8 @@ Dataset not downloadable offline; the spec names this fallback. Gives exact grou
 **D-04. Fixed, read-only, parameterized tools; the agent never sees labels.**
 `tools.py` is the whole surface the Investigator can touch. The read-only connection uses `mode=ro` + `PRAGMA query_only`; tool queries never select `is_laundering`/`pattern`; alert reads exclude `truth_*`. Tests assert all three.
 
-**D-05. Retrieval = TF-IDF + pattern-tag rerank + deterministic support filter.**
-Stand-in for bge embeddings + cross-encoder reranker (no model downloads, deterministic tests). The support filter is the real safety net: an indicator is only offered to the writer if the evidence satisfies its machine-readable conditions, and the verifier re-checks it on the *cited* transactions. Cost: lexical retrieval is weak on paraphrase; indicator "entailment" is rule-based, not semantic.
+**D-05. Retrieval = (bge-small or TF-IDF) + pattern-tag rerank + deterministic support filter.**
+Originally a TF-IDF stand-in for embeddings + cross-encoder (see D-14 for the bge upgrade; the cross-encoder is still not built). The support filter is the real safety net: an indicator is only offered to the writer if the evidence satisfies its machine-readable conditions, and the verifier re-checks it on the *cited* transactions. Cost: lexical retrieval is weak on paraphrase; indicator "entailment" is rule-based, not semantic.
 
 **D-06. One feature function feeds model, typology and verifier.**
 `features.compute_features` is shared so the risk model, the pattern classifier and the indicator-support check cannot disagree about what "fan-in" means.
@@ -38,4 +38,13 @@ First eval run flagged only ~95% of injected faults: a corrupted "between D1 and
 **D-12. UI: plain SVG, no graph library.**
 Fewer dependencies and fully readable layout code (`AgentGraph.tsx`, `FlowGraph.tsx`). Cost: static ring layout, not force-directed; large 2-hop neighbourhoods are capped at 60 edges.
 
-**D-13. Not done on purpose (cut order from the spec):** Hub publishing, CI workflow file (the gate exists as `cli eval` exit code and a pytest), Phoenix, Ragas, deployment.
+**D-13. Not done on purpose (cut order from the spec):** Hub publishing, Ragas (needs an LLM judge; no key), deployment. (CI workflow, Docker and opt-in Phoenix were added later; see D-15.)
+
+**D-14. Real bge-small-en-v1.5 behind a retriever interface; TF-IDF stays as the fallback.**
+`BgeRetriever` (fastembed ONNX, cosine, bge query-instruction prefix) subclasses `TfidfRetriever`, so `search()` and the pattern-tag rerank are shared and only the similarity differs. `CASEFILE_RETRIEVER=auto|bge|tfidf`; `auto` falls back with a warning, `bge` fails loudly (CI uses it for the eval; unit tests use `tfidf` for determinism). No pgvector: Docker's daemon was not running here, and a 9-row index gains nothing from a vector DB. Measured: bge and TF-IDF tie (80% top-1, 100% top-4 without the rerank), so this is a fidelity upgrade, not a demonstrated quality gain. Gotcha: behind the corporate TLS proxy Python 3.13 rejects the proxy CA ("Basic Constraints not critical"); exporting the keychain to a PEM did not help, `truststore` (OS trust store) did.
+
+**D-15. Verbatim FINTRAC text, project-owned mapping.**
+The 9 indicators are exact sentences from FINTRAC's published page (asserted present in the fetched page when the file was generated), but which sentence is attached to which ledger pattern, the `FIN-xx` ids and the support thresholds are mine. The verifier and support filter are unaffected. Also added: CI (`.github/workflows/ci.yml`: pytest, eval gate with real bge, frontend build, docker build + smoke test), Dockerfile/compose (unbuilt locally), opt-in Phoenix tracing (`tracing.py`).
+
+**D-16. Bugs found by actually opening the UI.**
+The advisory action was blank: the stream read `suggested_action` from graph state, but it is returned by the node that then calls `interrupt()`, so it is never written. Fix: one `agent.suggest_action(score)` used by both. Lesson: type-checking and API tests passed with this bug in place.

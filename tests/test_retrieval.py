@@ -29,3 +29,9 @@ def test_bge_same_interface_and_hint():
     hits = r.search(QUERY, "cycle", k=2)
     assert len(hits) == 2 and all("cycle" in ind.patterns for ind, _ in hits)
     assert r.name == "bge-small-en-v1.5"
+
+
+def test_tracing_is_off_by_default(monkeypatch):
+    from casefile import tracing
+    monkeypatch.delenv("CASEFILE_TRACING", raising=False)
+    assert tracing.setup() is False

@@ -34,7 +34,7 @@
         "mean_loops": 0,
         "max_loops": 0,
         "latency_ms_p50": 13,
-        "latency_ms_p99": 266
+        "latency_ms_p99": 281
       },
       "baseline_no_verifier": {
         "citation_accuracy_pct": 100.0,
@@ -88,8 +88,8 @@
         "needs_manual_review_pct": 6.0,
         "mean_loops": 1.26,
         "max_loops": 3,
-        "latency_ms_p50": 26,
-        "latency_ms_p99": 67
+        "latency_ms_p50": 29,
+        "latency_ms_p99": 80
       },
       "baseline_no_verifier": {
         "citation_accuracy_pct": 70.37,
@@ -143,8 +143,8 @@
         "needs_manual_review_pct": 48.0,
         "mean_loops": 2.5,
         "max_loops": 3,
-        "latency_ms_p50": 45,
-        "latency_ms_p99": 93
+        "latency_ms_p50": 55,
+        "latency_ms_p99": 110
       },
       "baseline_no_verifier": {
         "citation_accuracy_pct": 40.0,

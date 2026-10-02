@@ -15,7 +15,7 @@ After each build phase, try to answer these out loud *without looking at the cod
 ## Phase 3: Indicators and retrieval (`indicators.py`, `data/indicators.json`)
 1. What are the two retrieval stages, and what real components do they stand in for?
 2. What does `check_support` do, and why is a deterministic check safer than asking an LLM "is this indicator supported?"
-3. Why is the indicator corpus marked "paraphrased, unofficial", and what must you do before real use?
+3. The indicator sentences are verbatim FINTRAC text, but the ids, pattern tags and support thresholds are yours. Why does that distinction matter, and what must you do before real use?
 
 ## Phase 4: Agent and verifier (`agent.py`, `verifier.py`, `llm.py`)
 1. Walk through what happens when the verifier finds a wrong amount: which node runs next, what does it receive, and when does the loop stop?
