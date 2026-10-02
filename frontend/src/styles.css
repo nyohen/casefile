@@ -1,0 +1,15 @@
+:root { color-scheme: dark; --bg:#0e1219; --panel:#161c27; --line:#263041; --text:#d7deea; --dim:#8a97ab; --amber:#f5a623; --green:#2e8b57; --red:#c0392b; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+.app { display:grid; grid-template-columns:260px 1fr 380px; grid-template-rows:auto 1fr; height:100vh; }
+header { grid-column:1/-1; padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; }
+h1 { margin:0; font-size:20px; } h2 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); } small, .sub { color:var(--dim); font-weight:400; }
+aside, main { padding:12px; overflow:auto; } aside.queue { border-right:1px solid var(--line); } aside.case { border-left:1px solid var(--line); }
+main section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:12px; }
+.queue ul { list-style:none; margin:0; padding:0; } .queue li { padding:6px 8px; border-radius:6px; cursor:pointer; display:flex; gap:8px; } .queue li:hover { background:var(--panel); } .queue li.sel { background:#22304a; } .queue li em { color:var(--dim); margin-left:auto; font-style:normal; }
+.agent-graph, .flow-graph { width:100%; height:auto; } .node-label { fill:var(--text); font-size:12px; } .badge { fill:var(--amber); font-size:11px; } .loop-label { fill:var(--dim); font-size:11px; }
+.claim { padding:8px; border-left:3px solid var(--green); background:var(--panel); border-radius:0 6px 6px 0; cursor:default; } .claim:hover { background:#22304a; border-left-color:var(--amber); }
+.chip { display:inline-block; margin-left:6px; padding:0 6px; border-radius:10px; background:#2b3b55; font-size:11px; }
+.status { padding:8px; border-radius:6px; } .status.verified { background:#173626; } .status.needs_manual_review { background:#3b1f1b; }
+.decision button { margin-right:6px; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer; } .decision button:disabled { opacity:.4; cursor:not-allowed; } .decision button:not(:disabled):hover { border-color:var(--amber); }
+.placeholder, .legend, .meta { color:var(--dim); } .err, .errs { color:#e57373; } .errs { font-size:12px; } .done { color:var(--green); }

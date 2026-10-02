@@ -107,6 +107,11 @@ def create_app(db_path=None, provider: LLMProvider | None = None) -> FastAPI:
         out = agent.resume_case(graph, thread_id, body.model_dump())
         return {"recorded": out["decision"], "status": out["status"]}
 
+    # Serve the built React app (npm run build) from the same origin if it exists.
+    dist = config.ROOT / "frontend" / "dist"
+    if dist.exists():
+        from fastapi.staticfiles import StaticFiles
+        app.mount("/", StaticFiles(directory=dist, html=True), name="ui")
     return app
 
 

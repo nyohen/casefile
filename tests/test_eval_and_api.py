@@ -46,3 +46,12 @@ def test_api_flow(built_db):
     assert ok.status_code == 200 and ok.json()["recorded"]["decision"] == "close"
     assert c.post(f"/api/cases/{thread}/decision", json={"decision": "close"}).status_code == 409
     assert c.get("/api/alerts/999999/run").status_code == 404
+
+
+def test_anthropic_provider_needs_a_key(monkeypatch):
+    from casefile.llm import get_provider
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
+        get_provider("anthropic")
+    with pytest.raises(ValueError):
+        get_provider("nope")
