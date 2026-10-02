@@ -28,7 +28,7 @@ _DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 _RANGE = re.compile(r"[Bb]etween (\d{4}-\d{2}-\d{2}) and (\d{4}-\d{2}-\d{2})")
 _ACCT = re.compile(r"\bA\d{5}\b")
 _TXREF = re.compile(r"#(\d+)")
-_COUNT = re.compile(r"\b(\d+) (distinct senders|distinct recipients|transfers|transactions)\b")
+_COUNT = re.compile(r"\b(\d+) (distinct senders?|distinct recipients?|transfers?|transactions?)\b")
 _IND = re.compile(r"\bFIN-\d+\b")
 _ANY_NUM = re.compile(r"\d+(?:[.,]\d+)*")
 
@@ -93,6 +93,8 @@ def verify_claim(con: sqlite3.Connection, account: str, claim: Claim) -> list[di
     # (6) counts
     for m in _COUNT.finditer(s):
         n, what = int(m.group(1)), m.group(2)
+        if what.startswith("distinct"):
+            what = what.rstrip("s") + "s"  # singular "1 distinct sender" checks like the plural
         actual = {"distinct senders": len({t["from_account"] for t in ins}),
                   "distinct recipients": len({t["to_account"] for t in outs})}.get(what, len(txns))
         if n != actual:

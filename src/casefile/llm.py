@@ -24,6 +24,11 @@ from .claims import Claim, money
 from .indicators import check_support, load_indicators
 
 
+def _n(n: int, noun: str) -> str:
+    """'1 transfer', '3 transfers' (the verifier accepts both forms)."""
+    return f"{n} {noun}" + ("" if n == 1 else "s")
+
+
 class LLMProvider(Protocol):
     name: str
 
@@ -70,13 +75,13 @@ class StubProvider:
         day = lambda ts: ts[:10]
         if ins:
             out.append(Claim(
-                f"Between {day(ins[0]['ts'])} and {day(ins[-1]['ts'])}, account {acct} received {len(ins)} transfers "
-                f"totalling {money(sum(t['amount'] for t in ins))} from {len({t['from_account'] for t in ins})} distinct senders.",
+                f"Between {day(ins[0]['ts'])} and {day(ins[-1]['ts'])}, account {acct} received {_n(len(ins), 'transfer')} "
+                f"totalling {money(sum(t['amount'] for t in ins))} from {_n(len({t['from_account'] for t in ins}), 'distinct sender')}.",
                 _ids(ins), key="inflow"))
         if outs:
             out.append(Claim(
-                f"Between {day(outs[0]['ts'])} and {day(outs[-1]['ts'])}, account {acct} sent {len(outs)} transfers "
-                f"totalling {money(sum(t['amount'] for t in outs))} to {len({t['to_account'] for t in outs})} distinct recipients.",
+                f"Between {day(outs[0]['ts'])} and {day(outs[-1]['ts'])}, account {acct} sent {_n(len(outs), 'transfer')} "
+                f"totalling {money(sum(t['amount'] for t in outs))} to {_n(len({t['to_account'] for t in outs}), 'distinct recipient')}.",
                 _ids(outs), key="outflow"))
         if txns:
             big = max(txns, key=lambda t: t["amount"])
@@ -102,7 +107,7 @@ class StubProvider:
         if re.search(r"\$[\d,]+\.\d{2}", s): kinds.append("amount")
         if re.search(r"\d{4}-\d{2}-\d{2}", s): kinds.append("date")
         if re.search(r"\bA\d{5}\b", s): kinds.append("account")
-        if re.search(r"\d+ (?:transfers|distinct senders|distinct recipients)", s): kinds.append("count")
+        if re.search(r"\d+ (?:transfers?|distinct senders?|distinct recipients?)", s): kinds.append("count")
         kinds.append("txn_id")
         if c.indicator_ids: kinds.append("bad_indicator")
         kind = rng.choice(kinds)
@@ -119,7 +124,7 @@ class StubProvider:
             m = re.search(r"\bA\d{5}\b", s)
             s = s[:m.start()] + "A99999" + s[m.end():]
         elif kind == "count":
-            m = re.search(r"(\d+) (transfers|distinct senders|distinct recipients)", s)
+            m = re.search(r"(\d+) (transfers?|distinct senders?|distinct recipients?)", s)
             s = s[:m.start()] + f"{int(m.group(1)) + 3} {m.group(2)}" + s[m.end():]
         elif kind == "fake_number":
             s = s.rstrip(".") + ", within 14 hours."

@@ -84,7 +84,7 @@ def create_app(db_path=None, provider: LLMProvider | None = None) -> FastAPI:
                     time.sleep(delay)
         state = graph.get_state(cfg).values
         yield sse("narrative", {"status": state.get("status"), "claims": state.get("claims", []),
-                                "suggested_action": state.get("suggested_action"), "loops": state.get("loops"),
+                                "suggested_action": agent.suggest_action(state["alert"].get("risk_score")), "loops": state.get("loops"),
                                 "pattern": state["dossier"]["pattern"], "risk_score": state["alert"]["risk_score"],
                                 "candidates": [{k: c[k] for k in ("id", "category", "text")} for c in state["dossier"]["candidates"]]})
         yield sse("awaiting_decision", {"thread_id": thread})

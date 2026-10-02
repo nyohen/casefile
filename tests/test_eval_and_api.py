@@ -39,6 +39,8 @@ def test_api_flow(built_db):
     events = [l[7:] for l in body.splitlines() if l.startswith("event: ")]
     assert events[0] == "start" and events[-1] == "awaiting_decision" and "narrative" in events
     assert events.count("node") >= 5
+    narrative = json.loads(body.split("event: narrative\ndata: ")[1].split("\n")[0])
+    assert narrative["suggested_action"] in ("escalate", "close")  # regression: was null in the UI
     thread = json.loads(body.split("event: start\ndata: ")[1].split("\n")[0])["thread_id"]
 
     assert c.post(f"/api/cases/{thread}/decision", json={"decision": "bogus"}).status_code == 422

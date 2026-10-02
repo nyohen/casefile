@@ -48,6 +48,11 @@ class CaseState(TypedDict, total=False):
     latency_ms: int
 
 
+def suggest_action(risk_score: float | None) -> str:
+    """Advisory action from the risk score only (never from the LLM)."""
+    return "escalate" if (risk_score or 0.0) >= ESCALATE_THRESHOLD else "close"
+
+
 def build_graph(provider: LLMProvider, db_path=None, interactive: bool = True, checkpointer=None):
     """Compile the graph. ``interactive=False`` skips the human interrupt (used by the eval harness)."""
 
@@ -125,7 +130,7 @@ def build_graph(provider: LLMProvider, db_path=None, interactive: bool = True, c
 
     def analyst_decision(state: CaseState) -> dict:
         score = state["alert"].get("risk_score") or 0.0
-        suggestion = "escalate" if score >= ESCALATE_THRESHOLD else "close"
+        suggestion = suggest_action(score)
         latency = int((time.time() - state["started"]) * 1000)
         _persist(state, db_path, provider.name, latency, decision=None)
         out: dict[str, Any] = {"suggested_action": suggestion, "latency_ms": latency}

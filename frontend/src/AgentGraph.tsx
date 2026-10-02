@@ -48,7 +48,7 @@ export default function AgentGraph({ states, runs, loops }: Props) {
   const color = (s: NodeState) =>
     ({ idle: "#2a3342", active: "#f5a623", done: "#2e8b57", failed: "#c0392b" })[s];
   return (
-    <svg viewBox="0 0 780 190" className="agent-graph" role="img" aria-label="Agent execution graph">
+    <svg viewBox="0 -28 780 218" className="agent-graph" role="img" aria-label="Agent execution graph">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
           <path d="M0 0 L10 5 L0 10 z" fill="#6b7a90" />
@@ -58,9 +58,9 @@ export default function AgentGraph({ states, runs, loops }: Props) {
         const [x1, y1, x2, y2] = edgeLine(a, b);
         return <line key={a + b} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#6b7a90" markerEnd="url(#arrow)" />;
       })}
-      <path d="M 580 26 C 580 -14, 190 -14, 190 26" fill="none" stroke={loops > 0 ? "#f5a623" : "#6b7a90"}
+      <path d="M 580 26 C 580 -6, 190 -6, 190 26" fill="none" stroke={loops > 0 ? "#f5a623" : "#6b7a90"}
         strokeDasharray="5 4" markerEnd="url(#arrow)" />
-      <text x="385" y="8" textAnchor="middle" className="loop-label">
+      <text x="385" y="-12" textAnchor="middle" className="loop-label">
         verifier fails &rarr; back to investigator (loops used: {Math.min(loops, 3)}/3)
       </text>
       {Object.entries(POS).map(([n, [x, y]]) => (

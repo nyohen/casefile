@@ -82,3 +82,8 @@ def test_indicator_named_but_not_cited(con):
 
 def test_fan_in_indicator_needs_ten_senders(con):
     assert "indicator_unsupported" in codes(con, "Matches FIN-01.", [1, 2, 3], ["FIN-01"])
+
+
+def test_singular_counts_are_checked_like_plurals(con):
+    assert codes(con, "A00001 received 1 transfer from 1 distinct sender.", [1]) == set()
+    assert "count_mismatch" in codes(con, "A00001 received 2 transfer from 1 distinct sender.", [1])
