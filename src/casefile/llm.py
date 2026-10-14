@@ -184,9 +184,10 @@ class AnthropicProvider:
     name = "anthropic"
 
     def __init__(self, model: str | None = None):
-        import anthropic  # optional dependency
+        # Check the key first: without it, the clear error must win even if the optional package is missing.
         if not os.environ.get("ANTHROPIC_API_KEY"):
             raise RuntimeError("ANTHROPIC_API_KEY is not set")
+        import anthropic  # optional dependency: pip install -e ".[anthropic]"
         self.client = anthropic.Anthropic()
         self.model = model or config.ANTHROPIC_MODEL
         self.usage = {"input_tokens": 0, "output_tokens": 0}
