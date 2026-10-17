@@ -93,7 +93,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173 (proxies 
 
 Useful env vars: `CASEFILE_RETRIEVER=auto|bge|tfidf` (default `auto`: bge-small if loadable, else TF-IDF with a log warning; `bge` fails loudly), `CASEFILE_TRACING=phoenix` (+ `PHOENIX_COLLECTOR_ENDPOINT`), `CASEFILE_PROVIDER=stub|anthropic` (default `stub`), `ANTHROPIC_API_KEY` (never commit it; `.env` is git-ignored), `CASEFILE_ANTHROPIC_MODEL`, and `CASEFILE_FAULT_RATE=0.4` (stub only: makes the writer deliberately wrong so you can watch the verifier loop in the UI).
 
-Docker (image **built and run locally 2026-10-02** on Rancher Desktop/arm64: `/api/health` returned OK and the UI returned 200; the CI `docker` job has not run yet). Behind a TLS-inspecting proxy add `--secret id=ca,src=<ca-bundle.pem>` to `docker build`:
+Docker (image **built and run locally 2026-10-02** on Rancher Desktop/arm64: `/api/health` returned OK and the UI returned 200; the CI `docker` job also passed on GitHub Actions on 2026-10-14). Behind a TLS-inspecting proxy add `--secret id=ca,src=<ca-bundle.pem>` to `docker build`:
 
 ```bash
 docker compose up --build        # http://localhost:8000 ; ledger + risk model are built on first start into a volume
@@ -124,7 +124,7 @@ Baseline vs Casefile, **with the stub writer deliberately corrupting claims at t
 |---|---|---|---|---|---|
 | 0.0 | 100.0% | 100.0% | 100.0% | 100% / 0% | 0.00 |
 | 0.3 | 70.37% | 28.0% | 100.0% | 94% / 6% | 1.26 |
-| 0.6 | 40.0% | 8.0% | 100.0% | 54% / 46% | 2.50 |
+| 0.6 | 40.0% | 8.0% | 100.0% | 52% / 48% | 2.50 |
 
 Verifier quality on those injected faults: of 100 (rate 0.3) and 317 (rate 0.6) deliberately corrupted claims, **100% were flagged**; **0 of 455 / 539 clean claims were falsely flagged.** (An earlier run caught only ~95%: the date check accepted any real date, so a wrong "between" endpoint slipped through. That is now rule 4 above and has a test.)
 
@@ -139,7 +139,7 @@ Latency (no LLM calls, bge-small on CPU): p50 13 ms / p99 281 ms per case at rat
 - **Retrieval uses real embeddings but is small.** bge-small over 9 short sentences; no vector database (in-memory matrix), no `bge-reranker` (the rerank stage is the pattern-tag boost). See the retrieval row above: no measured gain over TF-IDF.
 - **Not built vs the spec:** PostgreSQL + pgvector (the Docker daemon was not running on the build machine, so I did not try; SQLite stays), `bge-reranker` cross-encoder, Ragas metrics (need an LLM judge and there is no API key), publishing the model to the HF Hub with skops, AWS deploy, demo video, LLM entailment judge for indicators (support is checked by deterministic rules instead), LLM-planned tool use (the investigator runs a fixed tool plan).
 - **UI was driven in headless Google Chrome (puppeteer-core)**: load, select an alert, watch the repair loop, hover a sentence, record a decision, with fault injection at 0.4 and 0.9. That found and fixed: the advisory action rendering blank (it was read from state before the human-gate node wrote it), the browser tab titled "RootCause", the loop label overlapping its arc, and "1 transfers" grammar. Not checked: other browsers, narrow screens, accessibility. The scripted check is not in the repo.
-- **The `docker` CI job has never been run.** The image itself was built and smoke-tested locally on 2026-10-02 (health + UI). Under a corporate TLS proxy the npm step needs the optional `--secret id=ca,...` CA bundle.
+- **CI:** the GitHub Actions workflow (backend tests + eval gate, frontend build, docker build) passed on 2026-10-14. The image was also built and smoke-tested locally on 2026-10-02 (health + UI). Under a corporate TLS proxy the npm step needs the optional `--secret id=ca,...` CA bundle.
 - **Phoenix tracing works but is opt-in and thin**: with the stub there are no LLM calls, so traces show graph-node spans and latency only (verified: 3 cases produced 3 traces in a local Phoenix 20.19 server). No token/cost data exists until the Anthropic provider is run.
 - Checkpointing is in-memory (`MemorySaver`): a server restart loses paused cases (the case row is persisted to SQLite before the human gate).
 - Escalation threshold 0.5 is not tuned. Eval set is 50 alerts: small; percentages move in 2% steps per alert.
