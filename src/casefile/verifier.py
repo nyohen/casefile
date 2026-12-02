@@ -24,7 +24,8 @@ from .claims import Claim
 from .features import compute_features
 from .indicators import check_support, load_indicators
 
-_MONEY = re.compile(r"\$([\d,]+\.\d{2})")
+# "$1,000.50" or a whole-dollar "$3,000" (which must then equal a transfer of exactly $3,000.00)
+_MONEY = re.compile(r"\$((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?)(?!\d)")
 _DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 # Who sent to whom. "_GAP" is any text in the same clause that doesn't name another account.
 _GAP = r"(?:(?!\bA\d{5}\b)(?:[^.;]|\.(?=\d)))*?"  # a "." inside an amount like $1,000.50 doesn't end the clause

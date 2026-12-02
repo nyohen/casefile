@@ -124,3 +124,12 @@ def test_direction_must_match_a_cited_transfer(con):
     assert codes(con, "A00002 sent $1,000.50 to A00001.", [1]) == set()
     assert codes(con, "A00001 received $1,000.50 from A00002.", [1]) == set()
     assert codes(con, "A00001 transferred $3,000.00 to A00005 on 2026-02-03.", [4]) == set()
+
+
+def test_whole_dollar_amounts(con):
+    # "$3,000" is fine when the transfer is exactly $3,000.00 (#4)...
+    assert codes(con, "A00001 sent $3,000 to A00005.", [4]) == set()
+    # ...but "$1,000" for a $1,000.50 transfer is rounding, which is a wrong fact (#1)
+    assert "amount_mismatch" in codes(con, "A00002 sent $1,000 to A00001.", [1])
+    # a malformed amount is still rejected, never quietly accepted
+    assert codes(con, "A00002 sent $1,00 to A00001.", [1]) != set()
