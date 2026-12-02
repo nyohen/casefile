@@ -105,13 +105,19 @@ def build_graph(provider: LLMProvider, db_path=None, interactive: bool = True, c
 
     def writer(state: CaseState) -> dict:
         prior = [Claim.from_dict(c) for c in state.get("claims", [])]
-        claims = provider.write(state["dossier"], prior, state.get("errors", []), state.get("loops", 0))
+        try:
+            claims = provider.write(state["dossier"], prior, state.get("errors", []), state.get("loops", 0))
+        except (ValueError, KeyError, TypeError):  # a reply with no readable JSON list: a failed draft, not a crash
+            claims = []
         return {"claims": [c.to_dict() for c in claims]}
 
     def verifier(state: CaseState) -> dict:
         con = db.ledger_ro(db_path)
         claims, errors = verify_claims(con, state["alert"]["account_id"], [Claim.from_dict(c) for c in state["claims"]])
         con.close()
+        if not claims:  # nothing to check must never count as verified
+            errors = [{"code": "no_claims", "detail": "the draft had no readable claims; reply with a JSON list of claims",
+                       "claim_key": ""}]
         out: dict[str, Any] = {"claims": [c.to_dict() for c in claims], "errors": errors}
         if errors:
             out["loops"] = state.get("loops", 0) + 1

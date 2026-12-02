@@ -57,3 +57,34 @@ def test_human_gate_interrupts_and_resumes(built_db, alert_id):
     con = db.rw(built_db)
     row = con.execute("SELECT decision, status FROM cases WHERE alert_id = ?", (alert_id,)).fetchone()
     assert row["decision"] == "escalate" and row["status"] == "verified"
+
+
+class _FlakyWriter(StubProvider):
+    """A real model sometimes replies with no JSON list, or an empty one. First reply is bad, then it behaves."""
+    def __init__(self, bad):
+        super().__init__(0.0)
+        self.bad, self.calls = bad, 0
+
+    def write(self, dossier, prior, errors, attempt):
+        self.calls += 1
+        if self.calls == 1:
+            if self.bad == "unreadable":
+                raise ValueError("substring not found")  # what _claims_from raises when there is no [...] in the reply
+            return []
+        return super().write(dossier, prior, errors, attempt)
+
+
+@pytest.mark.parametrize("bad", ["unreadable", "empty"])
+def test_bad_reply_is_a_failed_draft_not_a_crash_or_a_pass(built_db, alert_id, bad):
+    w = _FlakyWriter(bad)
+    out = agent.run_case(agent.build_graph(w, built_db, interactive=False), alert_id, thread_id=f"flaky-{bad}")
+    assert out["status"] == "verified" and out["loops"] == 1  # one repair loop, then a real narrative
+    assert out["claims"] and all(c["verified"] for c in out["claims"])
+
+
+def test_always_empty_writer_never_counts_as_verified(built_db, alert_id):
+    class Empty(StubProvider):
+        def write(self, *a):
+            return []
+    out = agent.run_case(agent.build_graph(Empty(0.0), built_db, interactive=False), alert_id, thread_id="empty")
+    assert out["status"] == "needs_manual_review"
