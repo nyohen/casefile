@@ -44,11 +44,14 @@ Walkthrough of one case: `GET /api/alerts/{id}/run` streams one event per node, 
 For each claim (one sentence + the transaction and indicator IDs it relies on):
 
 1. Every cited transaction exists. 2. Every `#id` in the text is cited.
-3. Every `$amount` equals a cited transfer, or the sum of cited inflows / outflows / all.
-4. Every date is the date of a cited transfer; "between D1 and D2" spans the cited transfers exactly.
-5. Every account ID is a party to a cited transfer. 6. Every "N transfers / distinct senders / recipients" count is right.
-7. **No other numeral is allowed** (an unrecognised number is rejected, not ignored).
+3. Every `$amount` equals a cited transfer, or the sum of cited inflows / outflows / all ("$3,000" only if it is exactly $3,000.00).
+4. Every date is the date of a cited transfer; a range ("between D1 and D2", "D1 to / through / until D2") spans the cited transfers exactly.
+5. Every account ID is a party to a cited transfer, and "X sent ... to Y" / "Y received ... from X" matches a cited transfer's direction.
+6. Every "N transfers / distinct senders / recipients" count is right.
+7. **No other numeral is allowed**, and neither are numbers written as words ("twelve"): an unrecognised number is rejected, not ignored.
 8. Every cited indicator exists and its support conditions hold on the cited transfers (e.g. fan-in needs >= 10 distinct senders).
+
+An empty or unreadable draft is itself a failure, so it can never count as verified.
 
 Failures go back to the investigator/writer as specific, machine-readable errors. After 3 repair loops the case becomes **needs manual review** and the failed claims are withheld.
 
@@ -91,7 +94,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173 (proxies 
 #   or: npm run build  -> the API then serves the UI itself at http://127.0.0.1:8000
 ```
 
-Useful env vars: `CASEFILE_RETRIEVER=auto|bge|tfidf` (default `auto`: bge-small if loadable, else TF-IDF with a log warning; `bge` fails loudly), `CASEFILE_TRACING=phoenix` (+ `PHOENIX_COLLECTOR_ENDPOINT`), `CASEFILE_PROVIDER=stub|anthropic` (default `stub`), `ANTHROPIC_API_KEY` (never commit it; `.env` is git-ignored), `CASEFILE_ANTHROPIC_MODEL`, and `CASEFILE_FAULT_RATE=0.4` (stub only: makes the writer deliberately wrong so you can watch the verifier loop in the UI).
+Useful env vars: `CASEFILE_RETRIEVER=auto|bge|tfidf` (default `auto`: bge-small if loadable, else TF-IDF with a log warning; `bge` fails loudly), `CASEFILE_TRACING=phoenix` (+ `PHOENIX_COLLECTOR_ENDPOINT`), `CASEFILE_PROVIDER=stub|anthropic|gemini|groq|openrouter` (default `stub`), `ANTHROPIC_API_KEY` + `CASEFILE_ANTHROPIC_MODEL`, or for the free tiers (`pip install -e ".[openai-compat]"`) `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` + an optional `CASEFILE_MODEL` (never commit a key; `.env` is git-ignored), and `CASEFILE_FAULT_RATE=0.4` (stub only: makes the writer deliberately wrong so you can watch the verifier loop in the UI).
 
 Docker (image **built and run locally 2026-10-02** on Rancher Desktop/arm64: `/api/health` returned OK and the UI returned 200; the CI `docker` job also passed on GitHub Actions on 2026-10-14). Behind a TLS-inspecting proxy add `--secret id=ca,src=<ca-bundle.pem>` to `docker build`:
 

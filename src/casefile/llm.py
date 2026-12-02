@@ -189,7 +189,8 @@ Write these claims, in this order, where they apply:
 The "facts" field has the counts and totals for the whole window; use them when you cite all the matching transfers.
 
 Format rules: money as $1,234.56, dates as YYYY-MM-DD, accounts as given, transactions as #<id>. Counts only as
-"<N> transfers", "<N> distinct senders" or "<N> distinct recipients", always in digits. A date range must run from
+"<N> transfers", "<N> distinct senders" or "<N> distinct recipients", always in digits (singular for 1:
+"1 transfer", "1 distinct recipient"). A date range must run from
 the first to the last cited transfer. No other numbers (no hours, percentages or ratios). Never recommend filing a
 report; a human decides. Output JSON only."""
 
