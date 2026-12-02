@@ -87,3 +87,16 @@ def test_fan_in_indicator_needs_ten_senders(con):
 def test_singular_counts_are_checked_like_plurals(con):
     assert codes(con, "A00001 received 1 transfer from 1 distinct sender.", [1]) == set()
     assert "count_mismatch" in codes(con, "A00001 received 2 transfer from 1 distinct sender.", [1])
+
+
+def test_number_words_are_rejected(con):
+    # A real LLM writes "twelve senders", not "12 senders"; words must not slip past the number checks
+    assert "unverified_number" in codes(con, "A00001 received transfers from twelve distinct senders.", [1, 2, 3])
+    assert "unverified_number" in codes(con, "A00001 received three transfers.", [1, 2, 3])
+    assert "unverified_number" in codes(con, "A00001 received a dozen transfers.", [1, 2, 3])
+    assert "unverified_number" in codes(con, "A00001 received one transfer.", [1, 2, 3])
+
+
+def test_ordinary_words_are_not_numbers(con):
+    # "one of", "someone", "network" and "often" contain number-like text but are not counts
+    assert codes(con, "A00002 is one of the senders to A00001; someone in the network often sent funds.", [1]) == set()

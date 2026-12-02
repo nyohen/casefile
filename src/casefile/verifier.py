@@ -7,7 +7,7 @@ For every claim, plain Python + SQL (no LLM) checks that
   4. every date is the date of a cited transfer (and "between D1 and D2" spans the cited transfers exactly),
   5. every account ID is the alert account or a party to a cited transfer,
   6. every "N transfers / distinct senders / distinct recipients" count matches the cited set,
-  7. NO other numeral appears (unknown numbers are rejected, not ignored),
+  7. NO other numeral or number word appears (unknown numbers are rejected, not ignored),
   8. every cited indicator exists and its support conditions hold on the cited transfers.
 
 The verifier reads the ledger by its own queries (it does not trust the dossier the writer saw), and
@@ -31,6 +31,13 @@ _TXREF = re.compile(r"#(\d+)")
 _COUNT = re.compile(r"\b(\d+) (distinct senders?|distinct recipients?|transfers?|transactions?)\b")
 _IND = re.compile(r"\bFIN-\d+\b")
 _ANY_NUM = re.compile(r"\d+(?:[.,]\d+)*")
+# Numbers written as words can't be checked against the ledger, so they are rejected like unknown digits.
+# "one" only counts before a counted noun, so "one of the senders" stays allowed.
+_NUM_WORD = re.compile(
+    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen"
+    r"|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?"
+    r"|thousands?|millions?|billions?|dozens?"
+    r"|one(?= (?:distinct )?(?:senders?|recipients?|transfers?|transactions?)\b))\b", re.IGNORECASE)
 
 
 def _cents(x: float) -> int:
@@ -105,6 +112,8 @@ def verify_claim(con: sqlite3.Connection, account: str, claim: Claim) -> list[di
         rest = pat.sub(" ", rest)
     for m in _ANY_NUM.finditer(rest):
         errors.append(_err("unverified_number", f"number '{m.group(0)}' is not tied to any checkable ledger fact"))
+    for m in _NUM_WORD.finditer(s):
+        errors.append(_err("unverified_number", f"number word '{m.group(0)}' can't be checked; write it as digits"))
     # (8) indicators
     inds = load_indicators()
     f = compute_features(account, txns) if txns else None
