@@ -114,3 +114,13 @@ def test_other_range_wordings_must_span_cited_transfers(con):
 def test_two_dates_joined_by_and_are_not_a_range(con):
     # "on X and Y" names two transfer dates; only "between X and Y" is a range
     assert codes(con, "A00001 received transfers on 2026-02-01 and 2026-02-02.", [1, 2, 3]) == set()
+
+
+def test_direction_must_match_a_cited_transfer(con):
+    # Transfer #1 is A00002 -> A00001. Saying it went the other way is a wrong fact.
+    assert "direction_mismatch" in codes(con, "A00001 sent $1,000.50 to A00002.", [1])
+    assert "direction_mismatch" in codes(con, "A00002 received $1,000.50 from A00001.", [1])
+    # The right direction, in either wording, passes
+    assert codes(con, "A00002 sent $1,000.50 to A00001.", [1]) == set()
+    assert codes(con, "A00001 received $1,000.50 from A00002.", [1]) == set()
+    assert codes(con, "A00001 transferred $3,000.00 to A00005 on 2026-02-03.", [4]) == set()

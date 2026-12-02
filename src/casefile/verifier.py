@@ -5,7 +5,8 @@ For every claim, plain Python + SQL (no LLM) checks that
   2. every ``#id`` mentioned in the sentence is among the cited IDs,
   3. every dollar amount equals a cited transfer, or the sum of cited inflows / outflows / all,
   4. every date is the date of a cited transfer (and a range like "between D1 and D2" or "D1 to D2" spans the cited transfers exactly),
-  5. every account ID is the alert account or a party to a cited transfer,
+  5. every account ID is the alert account or a party to a cited transfer, and "X sent ... to Y" /
+     "Y received ... from X" matches the direction of a cited transfer,
   6. every "N transfers / distinct senders / distinct recipients" count matches the cited set,
   7. NO other numeral or number word appears (unknown numbers are rejected, not ignored),
   8. every cited indicator exists and its support conditions hold on the cited transfers.
@@ -25,6 +26,10 @@ from .indicators import check_support, load_indicators
 
 _MONEY = re.compile(r"\$([\d,]+\.\d{2})")
 _DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+# Who sent to whom. "_GAP" is any text in the same clause that doesn't name another account.
+_GAP = r"(?:(?!\bA\d{5}\b)(?:[^.;]|\.(?=\d)))*?"  # a "." inside an amount like $1,000.50 doesn't end the clause
+_SENT = re.compile(rf"\b(A\d{{5}})\b{_GAP}\b(?:sent|transferred|paid|wired|moved)\b{_GAP}\bto (A\d{{5}})\b")
+_RECEIVED = re.compile(rf"\b(A\d{{5}})\b{_GAP}\breceived\b{_GAP}\bfrom (A\d{{5}})\b")
 _D = r"(\d{4}-\d{2}-\d{2})"
 # A date range: "between X and Y", or "X to / through / until Y" (with or without "from").
 # Plain "X and Y" is two separate dates, not a range.
@@ -101,6 +106,14 @@ def verify_claim(con: sqlite3.Connection, account: str, claim: Claim) -> list[di
     for m in _ACCT.finditer(s):
         if m.group(0) not in parties:
             errors.append(_err("account_mismatch", f"account {m.group(0)} is not a party to any cited transfer"))
+    # (5b) direction: who sent to whom must match a cited transfer
+    pairs = {(t["from_account"], t["to_account"]) for t in txns}
+    for m in _SENT.finditer(s):  # "X sent ... to Y"
+        if (m.group(1), m.group(2)) not in pairs:
+            errors.append(_err("direction_mismatch", f"no cited transfer goes from {m.group(1)} to {m.group(2)}"))
+    for m in _RECEIVED.finditer(s):  # "X received ... from Y": the sender is the second account
+        if (m.group(2), m.group(1)) not in pairs:
+            errors.append(_err("direction_mismatch", f"no cited transfer goes from {m.group(2)} to {m.group(1)}"))
     # (6) counts
     for m in _COUNT.finditer(s):
         n, what = int(m.group(1)), m.group(2)
