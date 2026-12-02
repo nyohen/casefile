@@ -57,3 +57,17 @@ def test_anthropic_provider_needs_a_key(monkeypatch):
         get_provider("anthropic")
     with pytest.raises(ValueError):
         get_provider("nope")
+
+
+def test_real_run_picks_a_mixed_sample_and_reports_each_case(built_db):
+    # `casefile real-run`: the per-case report behind the README's real-model table (stub here, so it runs offline)
+    from casefile import realrun
+    ids = realrun.pick_alerts(built_db, per_group=1)
+    rows = realrun.run(StubProvider(0.0), built_db, ids)
+    assert len(rows) == len(ids) and len(ids) >= 5  # one benign + one suspicious per rule, where both exist
+    r = rows[0]
+    assert r["status"] == "verified" and r["claims"] == r["verified"] > 0
+    assert set(r["indicators"]) <= set(r["supported"])
+    assert {"alert", "rule", "suspicious", "loops", "secs", "provider"} <= set(r)
+    s = realrun.summary(rows)
+    assert s["cases"] == len(rows) and s["verified"] == len(rows)

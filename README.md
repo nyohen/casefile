@@ -135,7 +135,7 @@ Latency (no LLM calls, bge-small on CPU): p50 13 ms / p99 281 ms per case at rat
 
 ### Real-model run (2026-12-02)
 
-The writer was run on a real LLM for the first time: `nvidia/nemotron-3-ultra-550b-a55b:free` through OpenRouter's free tier (`CASEFILE_PROVIDER=openrouter`). 20 alerts, two benign and two suspicious for each of the five rules. Raw results: [`docs/real-model-run-2026-12-02.jsonl`](docs/real-model-run-2026-12-02.jsonl).
+The writer was run on a real LLM for the first time: `nvidia/nemotron-3-ultra-550b-a55b:free` through OpenRouter's free tier (`CASEFILE_PROVIDER=openrouter`). 20 alerts, two benign and two suspicious for each of the five rules. Raw results: [`docs/real-model-run-2026-12-02.jsonl`](docs/real-model-run-2026-12-02.jsonl). To repeat it: `CASEFILE_PROVIDER=openrouter CASEFILE_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free python -m casefile.cli real-run --out run.jsonl` (with `OPENROUTER_API_KEY` set). Free models change and are rate-limited, so a repeat will not match exactly.
 
 | | Result |
 |---|---|
