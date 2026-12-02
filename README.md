@@ -4,7 +4,7 @@ An anti-money-laundering (AML) alert investigator where **every sentence in the 
 
 It does the repetitive first pass an AML analyst does by hand: pull the account's history, trace where the money came from and went, match the pattern to regulator-style red flags, and write it up. A human analyst always makes the final call (escalate / close / request info). Casefile never files anything.
 
-> Status: working vertical slice. Runs with no API keys (the writer is an offline stub). Indicator retrieval uses real `bge-small-en-v1.5` embeddings when the `embeddings` extra is installed (TF-IDF fallback otherwise). Read **[Honest limits](#honest-limits)** before quoting any number below.
+> Status: working vertical slice. Runs with no API keys by default (the writer is an offline stub), or on a real LLM: a free-tier run on 20 alerts is in [Real-model run](#real-model-run-2026-12-02). Indicator retrieval uses real `bge-small-en-v1.5` embeddings when the `embeddings` extra is installed (TF-IDF fallback otherwise). Read **[Honest limits](#honest-limits)** before quoting any number below.
 
 ## Why
 
@@ -133,10 +133,26 @@ Verifier quality on those injected faults: of 100 (rate 0.3) and 317 (rate 0.6) 
 
 Latency (no LLM calls, bge-small on CPU): p50 13 ms / p99 281 ms per case at rate 0.0 (the p99 is the first case paying the one-off embedding-model load; with TF-IDF the earlier run was p50 4 ms / p99 11 ms). Cost is $0 (no API).
 
+### Real-model run (2026-12-02)
+
+The writer was run on a real LLM for the first time: `nvidia/nemotron-3-ultra-550b-a55b:free` through OpenRouter's free tier (`CASEFILE_PROVIDER=openrouter`). 20 alerts, two benign and two suspicious for each of the five rules. Raw results: [`docs/real-model-run-2026-12-02.jsonl`](docs/real-model-run-2026-12-02.jsonl).
+
+| | Result |
+|---|---|
+| Cases verified (none sent to manual review) | 20 / 20 |
+| Claims emitted, all passing the verifier | 100 |
+| Supported indicators cited | 44 / 44, none cited that did not hold |
+| Repair loops | 18 cases needed none, 2 needed one |
+| Time per case | median 96 s, max 872 s (free tier, including retries) |
+
+What the first runs found, all fixed before this table: an unreadable reply crashed the case, and an empty reply counted as verified; the model wrote vague, number-free sentences until it was given the computed facts and the indicator rules; and round-trip cases lost FIN-03/FIN-08 until the model was given the cycle's transaction IDs (the 4 round-trip cases here are from the re-run after that fix; the other 16 ran just before it, which that change does not affect).
+
+Read it with the limits below: 20 cases is small, it is one free model, and the indicator rules are my own mapping. Every claim checks out against the ledger, which is not the same as every narrative being useful (see "Correct facts can still point the wrong way").
+
 ## Honest limits
 
 - **Synthetic data, not the IBM dataset.** The IBM AML dataset was not downloadable offline, so `generate.py` plants five patterns in a made-up ledger (the spec's own fallback). The patterns are crisp and the benign look-alikes are few, so the risk model and pattern classifier look far better than they would on real data. Treat AUC 0.98 as "the plumbing works", not "this detects money laundering".
-- **The stub writer is a template, not an LLM.** The baseline-vs-Casefile gap above measures how well the verifier loop repairs *injected* mistakes. It says nothing about how often a real LLM errs. `AnthropicProvider` is implemented but was **never run against the live API** (no key at build time); its prompt and JSON parsing are untested.
+- **The stub writer is a template, not an LLM.** The baseline-vs-Casefile gap above measures how well the verifier loop repairs *injected* mistakes. The real-model run above is the only measurement with an actual LLM, and it is 20 cases on one free model. `AnthropicProvider` is implemented but was **never run against the live API** (no key); the free-tier writer shares its prompt and parsing.
 - **100% citation accuracy is partly by construction**: Casefile emits only claims that passed the verifier, and the eval re-checks them with the same verifier. The meaningful numbers are the fault-detection rate, the manual-review rate, and the baseline gap. The verifier proves numbers match the ledger; it does not prove the narrative is *insightful* or that an indicator is *legally apt*.
 - **Correct facts can still point the wrong way.** An indicator is cited when its support rule holds on the cited transfers, and the rules describe a pattern, not intent. So a benign account can get a fully verified narrative saying it is "consistent with" an indicator: on the real-model run, alerts 3 and 4 (benign fan-in look-alikes, risk score 0.0001) were written up as consistent with FIN-01 and FIN-07, and every claim was true. The narrative alone does not say whether an account is suspicious: the UI shows the model risk score above it, and the analyst makes the call. A later fix could have the writer state the risk score in the narrative itself.
 - **Indicator corpus: 9 real FINTRAC sentences, hand-mapped.** `src/casefile/data/indicators.json` holds verbatim sentences from FINTRAC's "ML/TF indicators - Financial entities" page (page dated 2025-11-24, fetched 2026-10-02), with FINTRAC's section heading as the category. That is only 9 of the page's many indicators. The `FIN-xx` ids, pattern tags and machine-checkable `support` thresholds are **my own mapping, not FINTRAC's**, and which red flag fits which ledger pattern is a judgement call (several real indicators are generic, e.g. "Transaction is unnecessarily complex for its stated purpose"). A narrative saying "consistent with FINTRAC indicator FIN-07" uses my id, not FINTRAC's. The $10,000 threshold is still a demo value `[VERIFY]`.
