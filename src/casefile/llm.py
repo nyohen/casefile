@@ -1,4 +1,4 @@
-"""LLM provider interface + two implementations.
+"""LLM provider interface + three implementations.
 
 ``StubProvider``       deterministic, offline, template-based "writer". It is NOT a language model:
                        it renders claims from the dossier with string templates. It exists so the
@@ -6,6 +6,7 @@
                        controlled faults (``fault_rate``) to prove the verifier catches errors.
 ``AnthropicProvider``  real model via the ``anthropic`` SDK (needs ANTHROPIC_API_KEY). Not exercised
                        by the test-suite or the published numbers (no key was available when built).
+``OpenAICompatProvider`` real model over an OpenAI-compatible API: Gemini, Groq or OpenRouter (free tiers).
 
 Only the *Writer* needs an LLM. Investigation tools, retrieval, verification and risk scoring are
 deterministic code by design.
@@ -197,22 +198,75 @@ class AnthropicProvider:
                                            messages=[{"role": "user", "content": user}])
         self.usage["input_tokens"] += resp.usage.input_tokens
         self.usage["output_tokens"] += resp.usage.output_tokens
-        text = "".join(b.text for b in resp.content if b.type == "text")
-        data = json.loads(text[text.index("["): text.rindex("]") + 1])
-        return [Claim(str(c["sentence"]), [int(i) for i in c.get("transaction_ids", [])],
-                      [str(i) for i in c.get("indicator_ids", [])], key=f"c{n}") for n, c in enumerate(data)]
+        return _claims_from("".join(b.text for b in resp.content if b.type == "text"))
 
     def write(self, dossier, prior, errors, attempt):
-        payload = {"account": dossier["account"], "window": dossier["window"], "transactions": dossier["txns"][:200],
-                   "candidate_indicators": [{k: c[k] for k in ("id", "category", "text")} for c in dossier["candidates"]]}
-        msg = json.dumps(payload)
-        if errors:
-            msg += "\n\nYour previous draft failed verification. Fix these errors:\n" + json.dumps(errors)
-        return self._call(msg)
+        return self._call(_write_message(dossier, errors))
 
     def baseline(self, dossier):
-        payload = {"account": dossier["account"], "transactions": dossier["txns"][:200]}
-        return self._call(json.dumps(payload))
+        return self._call(_baseline_message(dossier))
+
+
+# Shared by every real-LLM writer, so they all see the same prompt and are read the same way.
+def _write_message(dossier: dict[str, Any], errors: list[dict]) -> str:
+    payload = {"account": dossier["account"], "window": dossier["window"], "transactions": dossier["txns"][:200],
+               "candidate_indicators": [{k: c[k] for k in ("id", "category", "text")} for c in dossier["candidates"]]}
+    msg = json.dumps(payload)
+    if errors:
+        msg += "\n\nYour previous draft failed verification. Fix these errors:\n" + json.dumps(errors)
+    return msg
+
+
+def _baseline_message(dossier: dict[str, Any]) -> str:
+    return json.dumps({"account": dossier["account"], "transactions": dossier["txns"][:200]})
+
+
+def _claims_from(text: str) -> list[Claim]:
+    """The JSON list of claims in a reply (code fences or prose around it are ignored)."""
+    data = json.loads(text[text.index("["): text.rindex("]") + 1])
+    return [Claim(str(c["sentence"]), [int(i) for i in c.get("transaction_ids", [])],
+                  [str(i) for i in c.get("indicator_ids", [])], key=f"c{n}") for n, c in enumerate(data)]
+
+
+# Free-tier services that speak the OpenAI chat format: (base URL, key variable, default model).
+OPENAI_COMPAT = {
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "gemini-3.8-flash"),
+    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "openai/gpt-oss-120b"),
+    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "openrouter/free"),
+}
+
+
+class OpenAICompatProvider:
+    """Real-LLM writer over any OpenAI-compatible chat API (Gemini, Groq, OpenRouter). Model: CASEFILE_MODEL."""
+
+    def __init__(self, service: str, model: str | None = None, client: Any = None):
+        base, env, default_model = OPENAI_COMPAT[service]
+        key = os.environ.get(env)
+        if not key:
+            raise RuntimeError(f"{env} is not set")
+        import httpx  # optional dependency: pip install -e ".[openai-compat]"
+        self.name, self.url = service, base + "/chat/completions"
+        self.model = model or config.COMPAT_MODEL or default_model
+        self.client = client or httpx.Client(timeout=120)
+        self.headers = {"Authorization": f"Bearer {key}"}
+        self.usage = {"input_tokens": 0, "output_tokens": 0}
+
+    def _call(self, user: str) -> list[Claim]:
+        body = {"model": self.model, "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                                                  {"role": "user", "content": user}]}
+        r = self.client.post(self.url, json=body, headers=self.headers)
+        r.raise_for_status()
+        data = r.json()
+        usage = data.get("usage") or {}
+        self.usage["input_tokens"] += usage.get("prompt_tokens") or 0
+        self.usage["output_tokens"] += usage.get("completion_tokens") or 0
+        return _claims_from(data["choices"][0]["message"]["content"] or "")
+
+    def write(self, dossier, prior, errors, attempt):
+        return self._call(_write_message(dossier, errors))
+
+    def baseline(self, dossier):
+        return self._call(_baseline_message(dossier))
 
 
 def get_provider(name: str | None = None) -> LLMProvider:
@@ -221,4 +275,6 @@ def get_provider(name: str | None = None) -> LLMProvider:
         return AnthropicProvider()
     if name == "stub":
         return StubProvider()
+    if name in OPENAI_COMPAT:
+        return OpenAICompatProvider(name)
     raise ValueError(f"unknown provider {name!r}")

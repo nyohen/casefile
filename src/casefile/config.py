@@ -18,6 +18,7 @@ REPORTING_THRESHOLD = 10_000  # CAD; structuring rule looks just below this. [VE
 # LLM provider: "stub" (offline, deterministic) or "anthropic" (needs ANTHROPIC_API_KEY)
 PROVIDER = os.environ.get("CASEFILE_PROVIDER", "stub")
 ANTHROPIC_MODEL = os.environ.get("CASEFILE_ANTHROPIC_MODEL", "claude-sonnet-5-5")
+COMPAT_MODEL = os.environ.get("CASEFILE_MODEL")  # gemini / groq / openrouter: override the service's default model
 # Stub-only: probability that the stub writer corrupts a claim. Lets us exercise the verifier loop.
 STUB_FAULT_RATE = float(os.environ.get("CASEFILE_FAULT_RATE", "0"))
 
