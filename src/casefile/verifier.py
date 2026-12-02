@@ -4,7 +4,7 @@ For every claim, plain Python + SQL (no LLM) checks that
   1. every cited transaction ID exists in the ledger,
   2. every ``#id`` mentioned in the sentence is among the cited IDs,
   3. every dollar amount equals a cited transfer, or the sum of cited inflows / outflows / all,
-  4. every date is the date of a cited transfer (and "between D1 and D2" spans the cited transfers exactly),
+  4. every date is the date of a cited transfer (and a range like "between D1 and D2" or "D1 to D2" spans the cited transfers exactly),
   5. every account ID is the alert account or a party to a cited transfer,
   6. every "N transfers / distinct senders / distinct recipients" count matches the cited set,
   7. NO other numeral or number word appears (unknown numbers are rejected, not ignored),
@@ -25,7 +25,10 @@ from .indicators import check_support, load_indicators
 
 _MONEY = re.compile(r"\$([\d,]+\.\d{2})")
 _DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
-_RANGE = re.compile(r"[Bb]etween (\d{4}-\d{2}-\d{2}) and (\d{4}-\d{2}-\d{2})")
+_D = r"(\d{4}-\d{2}-\d{2})"
+# A date range: "between X and Y", or "X to / through / until Y" (with or without "from").
+# Plain "X and Y" is two separate dates, not a range.
+_RANGE = re.compile(rf"[Bb]etween {_D} and {_D}|{_D} (?:to|through|until) {_D}")
 _ACCT = re.compile(r"\bA\d{5}\b")
 _TXREF = re.compile(r"#(\d+)")
 _COUNT = re.compile(r"\b(\d+) (distinct senders?|distinct recipients?|transfers?|transactions?)\b")
@@ -88,10 +91,11 @@ def verify_claim(con: sqlite3.Connection, account: str, claim: Claim) -> list[di
     for m in _DATE.finditer(s):
         if m.group(1) not in dates:
             errors.append(_err("date_mismatch", f"date {m.group(1)} is not the date of any cited transfer"))
-    # (4b) "Between D1 and D2" must span exactly the earliest and latest cited transfer
+    # (4b) a date range must span exactly the earliest and latest cited transfer
     for m in _RANGE.finditer(s):
-        if dates and (m.group(1), m.group(2)) != (min(dates), max(dates)):
-            errors.append(_err("date_range_mismatch", f"'between {m.group(1)} and {m.group(2)}' but cited transfers span {min(dates)}..{max(dates)}"))
+        start, end = [g for g in m.groups() if g]
+        if dates and (start, end) != (min(dates), max(dates)):
+            errors.append(_err("date_range_mismatch", f"'{m.group(0)}' but cited transfers span {min(dates)}..{max(dates)}"))
     # (5) accounts
     parties = {account} | {t["from_account"] for t in txns} | {t["to_account"] for t in txns}
     for m in _ACCT.finditer(s):

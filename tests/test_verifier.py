@@ -100,3 +100,17 @@ def test_number_words_are_rejected(con):
 def test_ordinary_words_are_not_numbers(con):
     # "one of", "someone", "network" and "often" contain number-like text but are not counts
     assert codes(con, "A00002 is one of the senders to A00001; someone in the network often sent funds.", [1]) == set()
+
+
+def test_other_range_wordings_must_span_cited_transfers(con):
+    # Same rule as "between X and Y": the range must run from the first to the last cited transfer
+    for s in ("From 2026-02-02 to 2026-02-02, A00001 received 3 transfers.",
+              "A00001 received 3 transfers 2026-02-02 through 2026-02-02.",
+              "A00001 received 3 transfers 2026-02-02 until 2026-02-02."):
+        assert "date_range_mismatch" in codes(con, s, [1, 2, 3]), s
+    assert codes(con, "From 2026-02-01 to 2026-02-02, A00001 received 3 transfers.", [1, 2, 3]) == set()
+
+
+def test_two_dates_joined_by_and_are_not_a_range(con):
+    # "on X and Y" names two transfer dates; only "between X and Y" is a range
+    assert codes(con, "A00001 received transfers on 2026-02-01 and 2026-02-02.", [1, 2, 3]) == set()
