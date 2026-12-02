@@ -66,15 +66,16 @@ src/casefile/
   risk.py         tabular risk model, leakage-controlled train/test split
   indicators.py   indicator corpus (verbatim FINTRAC text), bge-small / TF-IDF retrieval + rerank, deterministic support check
   tracing.py      optional Arize Phoenix tracing (CASEFILE_TRACING=phoenix)
-  llm.py          provider interface: offline StubProvider + AnthropicProvider
+  llm.py          writer providers: offline StubProvider, AnthropicProvider, OpenAICompatProvider (Gemini / Groq / OpenRouter)
   verifier.py     the deterministic ledger verifier
   agent.py        the cyclic LangGraph graph + human interrupt
   evalharness.py  50-alert eval + baseline + verifier fault-detection
-  api.py          FastAPI (+ SSE stream) ; cli.py: build / eval / serve
+  realrun.py      real-model run: mixed benign/suspicious sample, one report per case
+  api.py          FastAPI (+ SSE stream) ; cli.py: build / eval / serve / real-run
 frontend/         React + TypeScript + Vite UI
-tests/            pytest (36 tests)
+tests/            pytest (54 tests)
 Dockerfile, docker-compose.yml, .github/workflows/ci.yml
-docs/             EXPLAIN-BACK.md, eval-results.json (real output of the eval run below)
+docs/             EXPLAIN-BACK.md, eval-results.json (real output of the eval run below), real-model-run-2026-12-02.jsonl
 DECISIONS.md      design decisions and trade-offs
 ```
 
@@ -85,7 +86,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,embeddings]"  # embeddings = fastembed (real bge-small); optional extras: anthropic, phoenix
 
 python -m casefile.cli build       # generate ledger, alerts, train risk model  (~10 s)
-pytest -q                          # 36 tests, ~15 s  (CASEFILE_RETRIEVER=tfidf for fully offline)
+pytest -q                          # 54 tests, ~15 s  (CASEFILE_RETRIEVER=tfidf for fully offline)
 python -m casefile.cli eval        # prints metrics, writes data/eval_results.json; exit 1 if citation accuracy < 100%
 python -m casefile.cli serve       # API on http://127.0.0.1:8000
 
@@ -157,9 +158,9 @@ Read it with the limits below: 20 cases is small, it is one free model, and the 
 - **Correct facts can still point the wrong way.** An indicator is cited when its support rule holds on the cited transfers, and the rules describe a pattern, not intent. So a benign account can get a fully verified narrative saying it is "consistent with" an indicator: on the real-model run, alerts 3 and 4 (benign fan-in look-alikes, risk score 0.0001) were written up as consistent with FIN-01 and FIN-07, and every claim was true. The narrative alone does not say whether an account is suspicious: the UI shows the model risk score above it, and the analyst makes the call. A later fix could have the writer state the risk score in the narrative itself.
 - **Indicator corpus: 9 real FINTRAC sentences, hand-mapped.** `src/casefile/data/indicators.json` holds verbatim sentences from FINTRAC's "ML/TF indicators - Financial entities" page (page dated 2025-11-24, fetched 2026-10-02), with FINTRAC's section heading as the category. That is only 9 of the page's many indicators. The `FIN-xx` ids, pattern tags and machine-checkable `support` thresholds are **my own mapping, not FINTRAC's**, and which red flag fits which ledger pattern is a judgement call (several real indicators are generic, e.g. "Transaction is unnecessarily complex for its stated purpose"). A narrative saying "consistent with FINTRAC indicator FIN-07" uses my id, not FINTRAC's. The $10,000 threshold is still a demo value `[VERIFY]`.
 - **Retrieval uses real embeddings but is small.** bge-small over 9 short sentences; no vector database (in-memory matrix), no `bge-reranker` (the rerank stage is the pattern-tag boost). See the retrieval row above: no measured gain over TF-IDF.
-- **Not built vs the spec:** PostgreSQL + pgvector (the Docker daemon was not running on the build machine, so I did not try; SQLite stays), `bge-reranker` cross-encoder, Ragas metrics (need an LLM judge and there is no API key), publishing the model to the HF Hub with skops, AWS deploy, demo video, LLM entailment judge for indicators (support is checked by deterministic rules instead), LLM-planned tool use (the investigator runs a fixed tool plan).
+- **Not built vs the spec:** PostgreSQL + pgvector (the Docker daemon was not running on the build machine, so I did not try; SQLite stays), `bge-reranker` cross-encoder, Ragas metrics (need an LLM judge; not built), publishing the model to the HF Hub with skops, AWS deploy, demo video, LLM entailment judge for indicators (support is checked by deterministic rules instead), LLM-planned tool use (the investigator runs a fixed tool plan).
 - **UI was driven in headless Google Chrome (puppeteer-core)**: load, select an alert, watch the repair loop, hover a sentence, record a decision, with fault injection at 0.4 and 0.9. That found and fixed: the advisory action rendering blank (it was read from state before the human-gate node wrote it), the browser tab titled "RootCause", the loop label overlapping its arc, and "1 transfers" grammar. Not checked: other browsers, narrow screens, accessibility. The scripted check is not in the repo.
-- **CI:** the GitHub Actions workflow (backend tests + eval gate, frontend build, docker build) passed on 2026-10-14. The image was also built and smoke-tested locally on 2026-10-02 (health + UI). Under a corporate TLS proxy the npm step needs the optional `--secret id=ca,...` CA bundle.
+- **CI:** the GitHub Actions workflow (backend tests + eval gate, frontend build, docker build) passed on 2026-12-02, including the verifier and real-model-writer changes. The image was also built and smoke-tested locally on 2026-10-02 (health + UI). Under a corporate TLS proxy the npm step needs the optional `--secret id=ca,...` CA bundle.
 - **Phoenix tracing works but is opt-in and thin**: with the stub there are no LLM calls, so traces show graph-node spans and latency only (verified: 3 cases produced 3 traces in a local Phoenix 20.19 server). No token/cost data exists until the Anthropic provider is run.
 - Checkpointing is in-memory (`MemorySaver`): a server restart loses paused cases (the case row is persisted to SQLite before the human gate).
 - Escalation threshold 0.5 is not tuned. Eval set is 50 alerts: small; percentages move in 2% steps per alert.
