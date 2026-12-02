@@ -174,10 +174,23 @@ class StubProvider:
 
 SYSTEM_PROMPT = """You are an AML investigation assistant. Write a case narrative as a JSON list of claims:
 [{"sentence": str, "transaction_ids": [int], "indicator_ids": [str]}]
-Rules: every sentence must be backed by the transaction IDs it lists (and only those). Write money as $1,234.56,
-dates as YYYY-MM-DD, accounts as given, and refer to transactions as #<id>. Do NOT include any other numerals.
-Only cite indicator IDs from the provided candidates. Never recommend filing a report; a human decides.
-Output JSON only."""
+A program checks every claim against the ledger, using ONLY the transactions that claim cites. Be specific: an
+analyst needs exact counts, totals and dates, not "multiple" or "a short period".
+
+Write these claims, in this order, where they apply:
+1. Inflows: "Between <first date> and <last date>, account <A> received <N> transfers totalling $<sum> from
+   <N> distinct senders." Cite every incoming transfer.
+2. Outflows: the same shape with "sent", "to <N> distinct recipients". Cite every outgoing transfer.
+3. The largest single transfer: amount, "from <A> to <B>", date and #<id>. Cite that one transfer.
+4. One claim per candidate indicator whose "support" rule holds (e.g. min_distinct_senders: 10 needs at least
+   10 distinct senders in the transfers you cite): "This activity is consistent with FINTRAC indicator <ID>: ..."
+   Cite the indicator ID and the transfers that show it. Skip an indicator whose rule does not hold.
+The "facts" field has the counts and totals for the whole window; use them when you cite all the matching transfers.
+
+Format rules: money as $1,234.56, dates as YYYY-MM-DD, accounts as given, transactions as #<id>. Counts only as
+"<N> transfers", "<N> distinct senders" or "<N> distinct recipients", always in digits. A date range must run from
+the first to the last cited transfer. No other numbers (no hours, percentages or ratios). Never recommend filing a
+report; a human decides. Output JSON only."""
 
 
 class AnthropicProvider:
@@ -209,8 +222,11 @@ class AnthropicProvider:
 
 # Shared by every real-LLM writer, so they all see the same prompt and are read the same way.
 def _write_message(dossier: dict[str, Any], errors: list[dict]) -> str:
-    payload = {"account": dossier["account"], "window": dossier["window"], "transactions": dossier["txns"][:200],
-               "candidate_indicators": [{k: c[k] for k in ("id", "category", "text")} for c in dossier["candidates"]]}
+    # Facts code already computed from these transactions (lists of IDs left out), so the model states them, not guesses
+    facts = {k: v for k, v in dossier["features"].items() if not isinstance(v, list)}
+    payload = {"account": dossier["account"], "window": dossier["window"], "facts": facts,
+               "transactions": dossier["txns"][:200],
+               "candidate_indicators": [{k: c[k] for k in ("id", "category", "text", "support")} for c in dossier["candidates"]]}
     msg = json.dumps(payload)
     if errors:
         msg += "\n\nYour previous draft failed verification. Fix these errors:\n" + json.dumps(errors)

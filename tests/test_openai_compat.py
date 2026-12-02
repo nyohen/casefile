@@ -6,7 +6,7 @@ import pytest
 
 from casefile.llm import OpenAICompatProvider, get_provider
 
-DOSSIER = {"account": "A00001", "window": ["2026-02-01", "2026-02-03"], "txns": [{"id": 1}], "candidates": []}
+DOSSIER = {"account": "A00001", "window": ["2026-02-01", "2026-02-03"], "txns": [{"id": 1}], "features": {}, "candidates": []}
 
 
 def fake(reply_text, seen):
@@ -49,3 +49,15 @@ def test_missing_key_is_a_clear_error(monkeypatch):
 def test_get_provider_knows_the_free_services(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "k")
     assert get_provider("groq").name == "groq"
+
+
+def test_writer_gets_the_computed_facts_and_indicator_rules(monkeypatch):
+    # The model should state facts code already computed, and know when an indicator applies
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    seen = []
+    d = {**DOSSIER, "features": {"n_in": 22, "distinct_senders": 22, "sum_in": 72005.59, "cycle_txn_ids": [1]},
+         "candidates": [{"id": "FIN-01", "category": "wire", "text": "Many senders", "support": {"min_distinct_senders": 10}}]}
+    OpenAICompatProvider("gemini", client=fake("[]", seen)).write(d, [], [], 0)
+    user = json.loads(json.loads(seen[0].content)["messages"][1]["content"])
+    assert user["facts"]["distinct_senders"] == 22 and "cycle_txn_ids" not in user["facts"]
+    assert user["candidate_indicators"][0]["support"] == {"min_distinct_senders": 10}
