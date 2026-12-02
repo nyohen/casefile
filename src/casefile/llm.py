@@ -18,6 +18,7 @@ import json
 import os
 import random
 import re
+import time
 from typing import Any, Protocol
 
 from . import config
@@ -263,20 +264,35 @@ class OpenAICompatProvider:
         import httpx  # optional dependency: pip install -e ".[openai-compat]"
         self.name, self.url = service, base + "/chat/completions"
         self.model = model or config.COMPAT_MODEL or default_model
-        self.client = client or httpx.Client(timeout=120)
+        self.client = client or httpx.Client(timeout=300)  # free models can take minutes on a long case
         self.headers = {"Authorization": f"Bearer {key}"}
         self.usage = {"input_tokens": 0, "output_tokens": 0}
 
     def _call(self, user: str) -> list[Claim]:
         body = {"model": self.model, "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                                                   {"role": "user", "content": user}]}
-        r = self.client.post(self.url, json=body, headers=self.headers)
-        r.raise_for_status()
-        data = r.json()
+        data = self._post(body)
         usage = data.get("usage") or {}
         self.usage["input_tokens"] += usage.get("prompt_tokens") or 0
         self.usage["output_tokens"] += usage.get("completion_tokens") or 0
         return _claims_from(data["choices"][0]["message"]["content"] or "")
+
+    def _post(self, body: dict, waits: tuple[int, ...] = (10, 30)) -> dict:
+        """POST, retrying busy (429), server (5xx), timed-out and dropped requests after each wait."""
+        import httpx
+        for wait in (*waits, None):  # None = last try: errors are raised
+            try:
+                r = self.client.post(self.url, json=body, headers=self.headers)
+            except httpx.TransportError:  # timed out or connection dropped
+                if wait is None:
+                    raise
+                time.sleep(wait)
+                continue
+            if (r.status_code == 429 or r.status_code >= 500) and wait is not None:
+                time.sleep(wait)
+                continue
+            r.raise_for_status()  # other errors, like 401 (wrong key), fail at once
+            return r.json()
 
     def write(self, dossier, prior, errors, attempt):
         return self._call(_write_message(dossier, errors))

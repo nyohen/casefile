@@ -61,3 +61,36 @@ def test_writer_gets_the_computed_facts_and_indicator_rules(monkeypatch):
     user = json.loads(json.loads(seen[0].content)["messages"][1]["content"])
     assert user["facts"]["distinct_senders"] == 22 and "cycle_txn_ids" not in user["facts"]
     assert user["candidate_indicators"][0]["support"] == {"min_distinct_senders": 10}
+
+
+def test_busy_or_dropped_connections_are_retried(monkeypatch):
+    # Free tiers are often busy (429/503) or slow; wait and retry instead of failing the case
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr("casefile.llm.time.sleep", lambda s: None)
+    replies = [httpx.Response(503), httpx.ConnectError("dns"), httpx.Response(200, json={"choices": [{"message": {"content": "[]"}}]})]
+
+    def handler(request):
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    p = OpenAICompatProvider("gemini", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert p.write(DOSSIER, [], [], 0) == [] and not replies
+
+
+def test_gives_up_after_the_last_retry(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr("casefile.llm.time.sleep", lambda s: None)
+    p = OpenAICompatProvider("gemini", client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(429))))
+    with pytest.raises(httpx.HTTPStatusError):
+        p.write(DOSSIER, [], [], 0)
+
+
+def test_a_wrong_key_is_not_retried(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    calls = []
+    p = OpenAICompatProvider("gemini", client=httpx.Client(transport=httpx.MockTransport(
+        lambda r: calls.append(r) or httpx.Response(401))))
+    with pytest.raises(httpx.HTTPStatusError):
+        p.write(DOSSIER, [], [], 0)
+    assert len(calls) == 1
