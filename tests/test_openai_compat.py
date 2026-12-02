@@ -59,7 +59,8 @@ def test_writer_gets_the_computed_facts_and_indicator_rules(monkeypatch):
          "candidates": [{"id": "FIN-01", "category": "wire", "text": "Many senders", "support": {"min_distinct_senders": 10}}]}
     OpenAICompatProvider("gemini", client=fake("[]", seen)).write(d, [], [], 0)
     user = json.loads(json.loads(seen[0].content)["messages"][1]["content"])
-    assert user["facts"]["distinct_senders"] == 22 and "cycle_txn_ids" not in user["facts"]
+    assert user["facts"]["distinct_senders"] == 22
+    assert user["facts"]["cycle_txn_ids"] == [1]  # a round-trip indicator must cite exactly the loop's transfers
     assert user["candidate_indicators"][0]["support"] == {"min_distinct_senders": 10}
 
 

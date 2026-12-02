@@ -185,7 +185,8 @@ Write these claims, in this order, where they apply:
 3. The largest single transfer: amount, "from <A> to <B>", date and #<id>. Cite that one transfer.
 4. One claim per candidate indicator whose "support" rule holds (e.g. min_distinct_senders: 10 needs at least
    10 distinct senders in the transfers you cite): "This activity is consistent with FINTRAC indicator <ID>: ..."
-   Cite the indicator ID and the transfers that show it. Skip an indicator whose rule does not hold.
+   Cite the indicator ID and the transfers that show it; for require_cycle, cite exactly the transfers in
+   facts.cycle_txn_ids. Skip an indicator whose rule does not hold.
 The "facts" field has the counts and totals for the whole window; use them when you cite all the matching transfers.
 
 Format rules: money as $1,234.56, dates as YYYY-MM-DD, accounts as given, transactions as #<id>. Counts only as
@@ -224,9 +225,8 @@ class AnthropicProvider:
 
 # Shared by every real-LLM writer, so they all see the same prompt and are read the same way.
 def _write_message(dossier: dict[str, Any], errors: list[dict]) -> str:
-    # Facts code already computed from these transactions (lists of IDs left out), so the model states them, not guesses
-    facts = {k: v for k, v in dossier["features"].items() if not isinstance(v, list)}
-    payload = {"account": dossier["account"], "window": dossier["window"], "facts": facts,
+    # Facts code already computed from these transactions, so the model states them, not guesses
+    payload = {"account": dossier["account"], "window": dossier["window"], "facts": dossier["features"],
                "transactions": dossier["txns"][:200],
                "candidate_indicators": [{k: c[k] for k in ("id", "category", "text", "support")} for c in dossier["candidates"]]}
     msg = json.dumps(payload)
